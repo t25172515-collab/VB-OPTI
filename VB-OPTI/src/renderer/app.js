@@ -75,7 +75,8 @@ const MIC = {
 };
 const icone = k => MIC[k] ? `<i class="mi"><svg viewBox="0 0 24 24">${MIC[k]}</svg></i>` : '';
 let CPT = null;
-const appliquerCompte = () => { if (!CPT) return; const n = $('#ppn'); if (n) n.textContent = CPT.pc; if (CPT.photo) document.querySelectorAll('.ppm img').forEach(i => { i.src = CPT.photo; }); };
+let DC = null; // compte Discord connecté (nom + photo) : remplace le compte Windows dans le menu et le tableau de bord
+const appliquerCompte = () => { const nom = DC ? DC.nom : CPT && CPT.pc, photo = DC ? DC.avatar : CPT && CPT.photo; const n = $('#ppn'); if (n && nom) n.textContent = nom; if (DC || CPT) document.querySelectorAll('.ppm img, img.pp').forEach(i => { i.onerror = () => { i.onerror = null; i.src = 'avatar.jpg'; }; i.src = photo || 'avatar.jpg'; }); const pn = $('#pn'); if (pn && DC) { pn.textContent = DC.nom; pn.removeAttribute('contenteditable'); pn.removeAttribute('title'); } };
 const navEtat = () => { try { return JSON.parse(localStorage.getItem('vbNav') || '[0]'); } catch { return [0]; } };
 function menu() {
   const G = []; NAV.forEach(n => { if (n[0] === 'H') G.push({ t: n[1], it: [] }); else G[G.length - 1].it.push(n); });

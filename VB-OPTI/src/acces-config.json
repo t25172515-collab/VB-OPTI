@@ -4,5 +4,8 @@
   "roleId": "1578865529442279506",
   "invite": "",
   "redirect": "http://localhost/vb-opti",
-  "nomRole": "PRO"
+  "nomRole": "PRO",
+  "adminIds": [
+    "748811739218444288"
+  ]
 }

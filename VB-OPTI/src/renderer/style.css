@@ -427,3 +427,35 @@ li{transition:transform .2s var(--spring)}
 /* économie : appli en arrière-plan ou jeu en cours = plus aucune animation qui tourne */
 .pause *,.pause *::before,.pause *::after{animation-play-state:paused!important}
 .enjeu *,.enjeu *::before,.enjeu *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+
+/* ===== v2.18 — Analyse du PC : « ligne de contrôle » (serpentin de stations) ===== */
+.mtr{position:relative;border:1px solid var(--line);border-radius:22px;padding:26px 28px 22px;margin:4px 0 18px;background:radial-gradient(#ffffff0c 1px,transparent 1.2px) 0 0/20px 20px,linear-gradient(180deg,#1b1c21,#141518);overflow:hidden}
+.mtr-t{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap}
+.mtr-t h2{margin:4px 0 6px;font-size:23px}.mtr-t p{margin:0;max-width:420px}.mtr-t small{letter-spacing:.16em;font-size:10px;font-weight:700}
+.mtr .go{background:#f4f5f7;color:#101114;border:0;border-radius:999px;padding:13px 26px;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 0 0 0 #fff4;transition:transform .25s var(--spring),box-shadow .3s}
+.mtr:not(.run) .go:not(:disabled){animation:goPulse 2.6s ease-out infinite}
+@keyframes goPulse{0%{box-shadow:0 0 0 0 #ffffff55}70%,100%{box-shadow:0 0 0 16px #fff0}}
+.mtr .go:not(:disabled):hover{transform:scale(1.05)}.mtr .go:disabled{opacity:.55;cursor:default}
+.mtr-s{display:block;width:100%;height:auto;aspect-ratio:3/1;margin-top:6px;overflow:visible}
+.mtr-b{stroke:#2c2f37;stroke-width:7;stroke-linecap:round}
+.mtr:not(.run):not(.fin) .mtr-b{stroke:#3a3d47;stroke-width:3;stroke-dasharray:1 13;animation:mflow 1.6s linear infinite}
+@keyframes mflow{to{stroke-dashoffset:-28}}
+.mtr-f{stroke:#fff;stroke-width:7;stroke-linecap:round;filter:drop-shadow(0 0 7px #ffffffaa)}
+.mtr-g{stroke:none}
+.mtr-d{fill:#fff;filter:drop-shadow(0 0 9px #fff)}.mtr-h{fill:none;stroke:#fff4;stroke-width:1.5;animation:mh 1.8s ease-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes mh{from{transform:scale(.5);opacity:1}to{transform:scale(1.6);opacity:0}}
+.sta circle{fill:#17181c;stroke:#444854;stroke-width:3;transition:fill .35s,stroke .35s}
+.sta .n{fill:#a9adb8;font:800 12px 'Montserrat',sans-serif;text-anchor:middle}
+.sta .l{fill:#a9adb8;font:600 11px 'Montserrat',sans-serif;text-anchor:middle}
+.sta.now circle{stroke:#fff;animation:sp 1s ease-in-out infinite}.sta.now .n{fill:#fff}
+@keyframes sp{50%{r:19}}
+.sta.ok circle{fill:var(--ok);stroke:var(--ok)}.sta.ok .n{fill:#05210f}
+.sta.warn circle{fill:var(--warn);stroke:var(--warn)}.sta.warn .n{fill:#2a1c02}
+.sta.crit circle{fill:var(--bad);stroke:var(--bad)}.sta.crit .n{fill:#2a0409}
+.sta.info circle{fill:var(--info);stroke:var(--info)}.sta.info .n{fill:#061a36}
+.sta.ok,.sta.warn,.sta.crit,.sta.info{animation:staPop .5s var(--spring)}
+@keyframes staPop{from{transform:translate(var(--x,0),var(--y,0)) scale(.6)}}
+.mtr.fin .mtr-d,.mtr.fin .mtr-h{display:none}
+.mtr-r{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}.mtr-r:empty{display:none}
+.mtr-r .pill{font-size:12px;padding:5px 14px;border-radius:999px;animation:rise2 .5s var(--spring) backwards}
+.mb{background:#3a1218;color:var(--bad)}.mw{background:#33260f;color:var(--warn)}.mo{background:#12301f;color:var(--ok)}.mx{background:#23252b;color:var(--mut)}

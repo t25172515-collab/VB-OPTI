@@ -14,6 +14,9 @@ module.exports = ({ store, journal, getWin, API }) => {
   const lire = () => store.get('acces') || {};
   const valide = () => { if (!configure()) return true; const e = lire(); return !!(e.ok && e.tok && Date.now() < (e.exp || 0) && Date.now() - (e.verif || 0) < GRACE); };
   API.proOk = valide;
+  const ADMINS = (Array.isArray(CFG.adminIds) ? CFG.adminIds : []).map(String).filter(id);
+  const estAdmin = () => { const e = lire(); return !!(e.tok && Date.now() < (e.exp || 0) && e.user && ADMINS.includes(String(e.user.id))); };
+  API.estAdmin = estAdmin;
 
   async function verifier(token) { // lit le profil + les rôles de la personne sur TON serveur
     try {
@@ -36,7 +39,7 @@ module.exports = ({ store, journal, getWin, API }) => {
   const M = {
     accesEtat() {
       const e = lire(), cf = configure(), t = !!e.tok && Date.now() < (e.exp || 0);
-      return { configure: cf, ok: valide(), connecte: t, expire: !!e.tok && !t, membre: !!e.membre, user: e.user || null, nomRole: CFG.nomRole || 'PRO', invite: /^https:\/\/(discord\.gg|discord\.com\/invite)\//i.test(CFG.invite || '') ? 'oui' : '', jours: t ? Math.max(0, Math.ceil((e.exp - Date.now()) / 864e5)) : 0 };
+      return { configure: cf, ok: valide(), connecte: t, expire: !!e.tok && !t, membre: !!e.membre, user: e.user || null, admin: estAdmin(), nomRole: CFG.nomRole || 'PRO', invite: /^https:\/\/(discord\.gg|discord\.com\/invite)\//i.test(CFG.invite || '') ? 'oui' : '', jours: t ? Math.max(0, Math.ceil((e.exp - Date.now()) / 864e5)) : 0 };
     },
     async accesConnecter() {
       if (!configure()) return { ok: false, t: "L'accès Discord n'est pas encore configuré (fichier acces-config.json)." };

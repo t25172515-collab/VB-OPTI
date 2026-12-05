@@ -407,6 +407,7 @@ Object.assign(API, require('./modules/jeux2')({ ps, si, store, API, GAMES }));
 Object.assign(API, require('./modules/extras')({ ps, si, store, R, GAMES, API, shell, dialog, getWin: () => win, notify: (t, b) => { if ((store.get('prefs') || {}).notif !== false) new Notification({ title: t, body: b, icon: ICONE_NOTIF, silent: false }).show(); } }));
 Object.assign(API, require('./modules/outils')({ ps, store, API }));
 Object.assign(API, require('./modules/acces')({ store, journal, getWin: () => win, API }));
+Object.assign(API, require('./modules/admin')({ store, journal, API }));
 // PRO + : sans accès (rôle Discord), FPS Boost, Sans délai, etc. ne peuvent pas être activés (contrôle fait ici, pas seulement dans l'interface)
 { const f0 = API.fpsSet; API.fpsSet = (p) => { p = { ...(p || {}) }; let refuse = null; if (!API.proOk()) for (const k of ['actif', 'suivi', 'freeze', 'lat', 'conc', 'alerte', 'stream']) if (p[k] === true) { delete p[k]; refuse = 'pro'; } const r = f0(p); return refuse ? { refuse } : r; }; }
 Object.assign(API, require('./modules/extras2')({ ps, store, API, GAMES, N, journal, notify: (t, b) => { if ((store.get('prefs') || {}).notif !== false) new Notification({ title: t, body: b, icon: ICONE_NOTIF }).show(); } }));

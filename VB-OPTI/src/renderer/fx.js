@@ -71,7 +71,7 @@
   const nav = document.getElementById('nav');
   const nv = document.createElement('div'); nv.id = 'nv'; nav.appendChild(nv);
   let nvT = 0;
-  const placer = () => { const a = nav.querySelector('a.on'); if (!a || !a.offsetHeight) { nv.style.opacity = 0; return; }
+  const placer = () => { if (!nav.contains(nv)) nav.appendChild(nv); const a = nav.querySelector('a.on'); if (!a || !a.offsetHeight) { nv.style.opacity = 0; return; }
     const y = a.offsetTop + a.offsetHeight * 0.22, h = a.offsetHeight * 0.56; nv.style.height = h + 'px'; nv.style.transform = `translateY(${y}px)`; nv.style.opacity = 1; };
   new MutationObserver(() => { cancelAnimationFrame(nvT); nvT = requestAnimationFrame(placer); }).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class'], childList: true });
   nav.addEventListener('transitionend', e => { if (e.target === nav) placer(); });

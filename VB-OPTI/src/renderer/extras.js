@@ -242,11 +242,14 @@ P.scan = async () => {
   $('#s2').onclick = async () => { await api('defenderScan'); ok('Analyse rapide lancée en arrière-plan. Suis-la dans « Sécurité Windows ».'); };
   $('#s1').onclick = async () => {
     $('#s1').disabled = true; const et = await api('scanEtapes'), all = [], propres = [];
+    const ev = (t, d) => { try { document.dispatchEvent(new CustomEvent(t, { detail: d })); } catch {} }; ev('scanstart', { etapes: et });
     for (let i = 0; i < et.length; i++) {
+      ev('scanstep', { i, n: et.length, nom: et[i][1], etat: 'cours' });
       if (!$('#pg')) return; $('#pg').innerHTML = `<p>${i + 1}/${et.length} — ${E(et[i][1])}…</p><div style="background:var(--ac);height:6px;border-radius:4px;width:${i / et.length * 100}%"></div>`;
       const r = await api('scanEtape', et[i][0]); if (!r.length) propres.push(et[i][1]); r.forEach(x => all.push({ ...x, e: et[i][1] }));
+      ev('scanstep', { i, n: et.length, nom: et[i][1], etat: r.some(x => x.niv === 'crit') ? 'crit' : r.some(x => x.niv === 'warn') ? 'warn' : r.length ? 'info' : 'ok', nb: r.length });
     }
-    if (!$('#pg')) return; $('#pg').innerHTML = ''; $('#s1').disabled = false;
+    if (!$('#pg')) return; $('#pg').innerHTML = ''; $('#s1').disabled = false; ev('scanend', { crit: all.filter(x => x.niv === 'crit').length, warn: all.filter(x => x.niv === 'warn').length, propres: propres.length, n: et.length });
     const G = [['crit', 'À traiter en priorité', 'crit'], ['warn', 'À vérifier', 'warn'], ['info', 'Pour information', 'mut']];
     $('#rs').innerHTML = G.map(([n, t, c]) => { const l = all.map((x, i) => [x, i]).filter(([x]) => x.niv === n); return l.length ? `<h3 class="${c}">${t} (${l.length})</h3>` + l.map(([x, i]) => `<div class="card" style="padding:12px"><b class="${c}">${E(x.t)}</b><br><small class="mut" style="white-space:pre-wrap">${E(x.d)}</small>${x.f ? `<div class="row" style="justify-content:flex-start;margin-top:8px"><button class="b2" data-m="${i}">Ouvrir l'emplacement</button><button class="b2" data-v="${i}">VirusTotal</button></div>` : ''}${x.pg && /^[a-z]+$/.test(x.pg) ? `<div class="row" style="justify-content:flex-start;margin-top:8px"><button class="b2" onclick="go('${x.pg}')">Corriger</button></div>` : ''}</div>`).join('') : ''; }).join('') +
       (all.length ? '' : '<div class="card ok">✔ Rien de suspect détecté.</div>') + (propres.length ? `<div class="card"><b class="ok">✔ Rien à signaler</b><br><small class="mut">${propres.map(E).join(' · ')}</small></div>` : '');

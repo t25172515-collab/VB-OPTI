@@ -23,7 +23,7 @@ const api = (n, a) => {
 };
 const SKEL = '<div class="sk" style="width:35%;height:28px"></div><div class="sk" style="width:60%"></div><div class="sk" style="width:100%;height:120px;border-radius:16px"></div><div class="sk" style="width:100%;height:120px;border-radius:16px"></div>';
 const NAV = [['H', 'ESSENTIEL'], ['dash', 'Tableau de bord'], ['scan', 'Analyse du PC'], ['bios', 'BIOS'], ['jeux', 'Mes jeux'], ['graph', 'Graphismes des jeux'], ['smart', 'Réglages Windows'], ['temp', 'Nettoyage'], ['sante', 'Santé du PC'],
-  ['H', 'PRO +'], ['fps', 'FPS boost'], ['analyse', 'Après la partie'], ['vent', 'Ventilateurs'], ['radeon', 'Pilote graphique'], ['demarrage', 'Démarrage'], ['reseau', 'Réseau'], ['overlay', 'Overlay FPS'], ['freeze', 'Micro-freezes'],
+  ['H', 'PRO +'], ['lat', 'Latence minimale'], ['fps', 'FPS boost'], ['analyse', 'Après la partie'], ['vent', 'Ventilateurs'], ['radeon', 'Pilote graphique'], ['demarrage', 'Démarrage'], ['reseau', 'Réseau'], ['overlay', 'Overlay FPS'], ['freeze', 'Micro-freezes'],
   ['H', 'SYSTÈME'], ['sauv', 'Sauvegarde et partage'], ['histo', 'Historique'], ['maj', 'Mises à jour'], ['infos', 'Paramètres']];
 const OPT = {
   power: { t: "Plan d'alimentation", o: [['eco', "Économie d'énergie"], ['equilibre', 'Équilibré'], ['perf', 'Performances élevées'], ['ultime', 'Performances ultimes']] },
@@ -69,7 +69,7 @@ const MIC = {
   temp: '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>', sante: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
   analyse: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>', vent: '<circle cx="12" cy="12" r="1.6"/><path d="M12 10.4C12 6 14 3.5 16.5 5S15 9.5 13.4 11M13.6 12.6c4.2 1.3 6.5 3.7 4.8 5.8S13 17 12 13.8M10.4 12.6C6 12 3.5 10 5 7.5M10.6 11.4C7.2 14.4 6.9 17.9 9 19"/>',
   demarrage: '<path d="M12 3v8"/><path d="M6.3 7.5a8 8 0 1 0 11.4 0"/>', reseau: '<path d="M3 9a14 14 0 0 1 18 0M6 12.5a9.5 9.5 0 0 1 12 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r="1"/>',
-  overlay: '<circle cx="12" cy="13" r="7"/><path d="M12 13l3-3M10 3h4"/>', freeze: '<path d="M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9"/>', sauv: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/>',
+  overlay: '<circle cx="12" cy="13" r="7"/><path d="M12 13l3-3M10 3h4"/>', freeze: '<path d="M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9"/>', lat: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>', sauv: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/>',
   histo: '<path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4M12 8v4l3 2"/>', verif: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', maj: '<path d="M20 11a8 8 0 0 0-14-4M4 4v4h4M4 13a8 8 0 0 0 14 4M20 20v-4h-4"/>',
   radeon: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   infos: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'

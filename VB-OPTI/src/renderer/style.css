@@ -569,3 +569,7 @@ h2{font-size:15.5px}
 input[type=checkbox],input[type=checkbox]::after{transition-duration:.14s!important}
 #sl.go{animation-duration:.45s}
 .sta.ok,.sta.warn,.sta.crit,.sta.info,.mtr-r .pill{animation-duration:.25s}
+
+/* v2.26 : le rond de mise à jour tourne toujours (même en jeu, fenêtre en retrait ou animations réduites) */
+html #majov .sp,html.enjeu #majov .sp,html.cache #majov .sp,html.pause #majov .sp,.enjeu #majov .sp,.pause #majov .sp{animation:majspin 1s linear infinite!important;animation-play-state:running!important;animation-duration:1s!important;animation-iteration-count:infinite!important}
+@media (prefers-reduced-motion:reduce){html #majov .sp{animation:majspin 1s linear infinite!important}}

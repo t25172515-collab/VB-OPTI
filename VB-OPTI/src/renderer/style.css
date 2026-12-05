@@ -51,7 +51,7 @@ html{scroll-behavior:smooth}body{-webkit-font-smoothing:antialiased;text-renderi
 
 /* menu */
 #nav a{position:relative;transition:background .18s,color .18s,transform .22s var(--ease)}
-#nav a:hover{transform:translateX(3px)}
+
 #nav a::before{content:'';position:absolute;left:0;top:22%;bottom:22%;width:3px;border-radius:3px;background:#fff;transform:scaleY(0);transition:transform .25s var(--ease)}
 #nav a.on::before{transform:scaleY(1)}
 #nav.c a:hover{transform:none}
@@ -266,7 +266,7 @@ body{background:radial-gradient(1200px 700px at 70% -10%,#3a3b41 0,var(--bg) 60%
 .card{transition:transform .35s var(--ease),border-color .3s,box-shadow .35s var(--ease)}
 .card:hover{transform:translateY(-3px);border-color:#55565d;box-shadow:0 14px 34px #0009,0 0 0 1px #ffffff10}
 button{transition:transform .18s var(--ease),background .2s,box-shadow .25s,filter .2s}button:active{transform:scale(.95)}
-#nav a{transition:transform .25s var(--ease),background .2s,color .2s}#nav a:hover{transform:translateX(5px);background:#ffffff0d}
+#nav a{transition:transform .25s var(--ease),background .2s,color .2s}
 .todo,.set{transition:background .2s,transform .25s var(--ease)}.todo:hover,.set:hover{transform:translateX(4px)}
 .box{animation:pop .38s cubic-bezier(.2,1.3,.3,1)}
 .bar i{transition:width .9s var(--ease),background .4s}
@@ -339,7 +339,7 @@ html.enjeu .orb *{animation:none!important}
 #nav a .bd{margin-left:auto}
 .mi{flex:none;width:28px;height:28px;border-radius:9px;display:grid;place-items:center;background:linear-gradient(145deg,#2a2c31,#1b1c20);border:1px solid rgba(255,255,255,.1);transition:transform .25s,border-color .2s}
 .mi svg{width:15px;height:15px;stroke:#cfd2d8;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-#nav a:hover .mi{transform:scale(1.08) rotate(-4deg)}#nav a.on .mi{border-color:rgba(255,255,255,.35);background:linear-gradient(145deg,#3a3d44,#23252a)}#nav a.on .mi svg{stroke:#fff}
+#nav a.on .mi{border-color:rgba(255,255,255,.35);background:linear-gradient(145deg,#3a3d44,#23252a)}#nav a.on .mi svg{stroke:#fff}
 
 /* v2.13 : fenêtre cachée ou en arrière-plan = animations en pause (moins de CPU/GPU) */
 html.cache *,html.cache *::before,html.cache *::after{animation-play-state:paused!important}
@@ -459,3 +459,26 @@ li{transition:transform .2s var(--spring)}
 .mtr-r{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}.mtr-r:empty{display:none}
 .mtr-r .pill{font-size:12px;padding:5px 14px;border-radius:999px;animation:rise2 .5s var(--spring) backwards}
 .mb{background:#3a1218;color:var(--bad)}.mw{background:#33260f;color:var(--warn)}.mo{background:#12301f;color:var(--ok)}.mx{background:#23252b;color:var(--mut)}
+
+/* ===== v2.19 — survol du menu : plus de fond ni de glissement ; l'icône s'allume et le nom se souligne ===== */
+#nav a:hover{background:transparent;transform:none}
+#nav a:not(.on):hover{color:#fff}
+.mi{transition:background .25s,border-color .25s,box-shadow .3s}.mi svg{transition:stroke .25s}
+#nav a:hover .mi{transform:none;background:#f2f3f5;border-color:#f2f3f5;box-shadow:0 0 14px #ffffff3d}
+#nav a:hover .mi svg{stroke:#111}
+#nav a .l{background:linear-gradient(#fff,#fff) 0 100%/0 1.5px no-repeat;padding-bottom:1px;transition:background-size .4s var(--spring)}
+#nav a:hover .l{background-size:100% 1.5px}
+#nav a.on:hover .mi{background:linear-gradient(145deg,#3a3d44,#23252a);border-color:rgba(255,255,255,.35);box-shadow:none}
+#nav a.on:hover .mi svg{stroke:#fff}
+#nav a.on:hover .l{background-size:0 1.5px}
+
+/* ===== v2.20 — changement de page : les blocs se révèlent en rideau (de gauche à droite) pendant qu'une ligne de lumière balaie la page ===== */
+@keyframes wipe{from{opacity:0;clip-path:inset(0 100% 0 0 round 20px);transform:translateX(-18px)}60%{opacity:1}to{opacity:1;clip-path:inset(0 0 0 0 round 20px);transform:none}}
+#page.in .fxi{animation:wipe .7s cubic-bezier(.22,1,.36,1) backwards;animation-delay:calc(var(--i,0)*70ms)}
+#app{position:relative}
+#sl{position:absolute;top:0;height:2px;left:0;width:100%;background:linear-gradient(90deg,transparent,#fff 30%,#fff 70%,transparent);box-shadow:0 0 18px 2px #ffffff80;opacity:0;pointer-events:none;z-index:6}
+#sl.go{animation:sweep .8s cubic-bezier(.4,0,.2,1)}
+@keyframes sweep{0%{opacity:.95;transform:translateY(0)}85%{opacity:.5}100%{opacity:0;transform:translateY(calc(100vh - 80px))}}
+
+/* v2.21 — le menu ne bouge jamais au survol : ni inclinaison, ni glissement */
+#nav a:hover,#nav a:hover .mi{transform:none!important;rotate:none!important}

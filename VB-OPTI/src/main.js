@@ -471,7 +471,20 @@ app.whenReady().then(() => {
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Ouvrir VB OPTI', click: () => win.show() }, { label: 'Quitter', click: () => { quitting = true; app.quit(); } }]));
   tray.on('click', () => win.show());
   appliquerRaccourci(API.prefsGet());
-  setTimeout(async () => { try { const p = store.get('prefs') || {}; if (p.majAuto === false || global.VB_JEU) return; const r = await API.majVerif(); if (r && r.neuf && r.pret && win && !win.isDestroyed()) win.webContents.send('maj', { v: r.v, taille: r.taille, notes: r.notes }); } catch {} }, 25000);
+  { // Vérification automatique des mises à jour : au démarrage (25 s), puis toutes les 3 h. Réessaie vite si Internet n'est pas encore prêt (démarrage de Windows) et n'insiste pas pendant un jeu. Une version n'est proposée qu'une fois par session.
+    let offerte = '';
+    const tour = async (essais) => { let delai = 3 * 3600 * 1000, echec = false;
+      try {
+        if ((store.get('prefs') || {}).majAuto === false) { /* désactivé : on revérifiera la case plus tard */ }
+        else if (global.VB_JEU) delai = 10 * 60 * 1000;
+        else { const r = await API.majVerif();
+          if (r && r.err) echec = r.err === 'reseau';
+          else if (r && r.neuf && r.pret && r.v !== offerte && win && !win.isDestroyed()) { offerte = r.v; win.webContents.send('maj', { v: r.v, taille: r.taille, notes: r.notes }); } }
+      } catch { echec = true; }
+      if (echec && essais < 6) { delai = 45000; essais++; } else essais = 0;
+      setTimeout(() => tour(essais), delai); };
+    setTimeout(() => tour(0), 25000);
+  }
   setInterval(ovTick, 1500); ovAppliquer(ovCfg(), false);
   // Préchauffage : on lit les réglages et les icônes pendant que la fenêtre s'ouvre, pour que le tableau de bord soit prêt tout de suite
   R.etatComplet(true).catch(() => {}); try { bibli(); } catch {} if (API.biosCache) API.biosCache(); adapte(); setTimeout(() => API.jeuxIcones().catch(() => {}), 6000); // les icônes (recherche dans les dossiers de jeux) après l'ouverture, pas pendant

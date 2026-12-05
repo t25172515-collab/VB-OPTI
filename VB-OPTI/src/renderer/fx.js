@@ -27,8 +27,12 @@
       else { el.classList.add('fxi'); el.style.setProperty('--i', Math.min(i++, 9)); }
     }
     page.classList.add('in'); clearTimeout(fin); fin = setTimeout(() => page.classList.remove('in'), 1200);
+    sweep();
     score(); prepTout();
   };
+  // Ligne de lumière qui balaie la zone de la page à chaque changement de page
+  const sl = document.createElement('div'); sl.id = 'sl'; document.getElementById('app').appendChild(sl);
+  const sweep = () => { const r = page.getBoundingClientRect(), a = document.getElementById('app').getBoundingClientRect(); sl.style.left = (r.left - a.left) + 'px'; sl.style.width = r.width + 'px'; sl.classList.remove('go'); void sl.offsetWidth; sl.classList.add('go'); };
   new MutationObserver(m => { anim(); m.forEach(r => r.addedNodes.forEach(prep)); }).observe(page, { childList: true });
   anim();
 

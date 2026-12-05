@@ -1,0 +1,55 @@
+// Pont vers le noyau natif C++ (core/vbcore.exe). Si le noyau est absent ou ne répond pas,
+// chaque fonction renvoie null et l'appli utilise l'ancienne méthode (PowerShell) : rien ne casse.
+const { execFile } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+const J = require('./journal');
+
+let dispo = null, essai = null, echecs = 0;
+const chemin = () => {
+  const l = [];
+  try { if (process.resourcesPath) l.push(path.join(process.resourcesPath, 'core', 'vbcore.exe')); } catch {}
+  l.push(path.join(__dirname, '..', '..', 'core', 'vbcore.exe'));
+  return l.find(p => { try { return !/\.asar[\\/]/.test(p) && fs.existsSync(p); } catch { return false; } }) || null;
+};
+const brut = (args, ms) => new Promise(res => {
+  const p = chemin();
+  if (!p) return res({ ok: false, infra: true, out: '' });
+  execFile(p, args, { windowsHide: true, timeout: ms || 20000, maxBuffer: 1e7, encoding: 'utf8' }, (e, o) => {
+    if (!e) return res({ ok: true, out: o || '' });
+    res({ ok: false, infra: typeof e.code !== 'number', out: '' }); // code numérique = le noyau a répondu (refus), sinon problème de lancement
+  });
+});
+const pret = async () => {
+  if (dispo !== null) return dispo;
+  if (!essai) essai = brut(['ver'], 8000).then(r => {
+    dispo = r.ok && /^vbcore/.test(r.out);
+    try { J.ecrire('Noyau natif : ' + (dispo ? 'actif' : 'indisponible (ancienne méthode utilisée)')); } catch {}
+    return dispo;
+  });
+  return essai;
+};
+const run = async (args, ms) => {
+  if (!(await pret())) return null;
+  const r = await brut(args, ms);
+  if (r.ok) { echecs = 0; return r.out; }
+  if (r.infra && ++echecs >= 3) { dispo = false; try { J.ecrire('Noyau natif désactivé après 3 échecs de lancement'); } catch {} }
+  return null;
+};
+const nombreOk = (v) => Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 4294967295;
+
+exports.dispo = pret;
+exports.etat = async () => ({ actif: await pret(), chemin: chemin() });
+exports.procs = async () => { const o = await run(['procs'], 10000); return o === null ? null : o.split(/\r?\n/).map(s => s.trim()).filter(Boolean); };
+exports.regget = async (p, n) => { const o = await run(['regget', p, n], 8000); return o === null ? null : o.trim(); };
+exports.regset = async (p, n, v) => { if (!nombreOk(v)) return null; const o = await run(['regset', p, n, String(Number(v))], 8000); return o === null ? null : true; };
+exports.regdel = async (p, n) => { const o = await run(['regdel', p, n], 8000); return o === null ? null : true; };
+exports.size = async (l) => { const o = await run(['size', ...l], 120000); return o === null ? null : Number(o.trim()) || 0; };
+exports.clean = async (l) => { const o = await run(['clean', ...l], 300000); return o === null ? null : Number(o.trim()) || 0; };
+// ---- FPS Boost : priorités et applications ----
+const nomOk = (x) => /^[\w.*-]+$/.test(String(x));
+exports.prio = async (classe, noms) => { if (!/^[A-Za-z]+$/.test(classe) || !noms.every(nomOk)) return null; const o = await run(['prio', classe, ...noms]); return o === null ? null : Number(o.trim()) || 0; };
+exports.fond = async (bas, haut) => { if (![...bas, ...haut].every(nomOk)) return null; const o = await run(['fond', '--bas', ...bas, ...(haut && haut.length ? ['--haut', ...haut] : [])]); if (o === null) return null; try { const l = JSON.parse(o || '[]'); return Array.isArray(l) ? l : null; } catch { return null; } };
+exports.setprio = async (pid, classe) => { if (!Number.isInteger(pid) || !/^[A-Za-z]+$/.test(classe)) return null; const o = await run(['setprio', String(pid), classe]); return o === null ? null : true; };
+const PROT = /^(system|idle|registry|smss|csrss|wininit|winlogon|lsass|services|svchost|dwm|explorer|fontdrvhost|msmpeng)$/i;
+exports.kill = async (nom) => { if (!/^[\w.-]+$/.test(String(nom))) return null; if (PROT.test(String(nom).replace(/\.exe$/i, ''))) return ""; /* processus Windows : jamais fermés */ const o = await run(['kill', nom]); return o === null ? null : o.trim(); };

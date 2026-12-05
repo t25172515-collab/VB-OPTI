@@ -2,7 +2,7 @@
 const { exec } = require('child_process');
 const os = require('os');
 const fs = require('fs'), { spawn, execFile } = require('child_process');
-const simu = require('./simu'), journal = require('./journal');
+const simu = require('./simu'), journal = require('./journal'), core = require('./core');
 const MC = { v: null, p: null }, MAT = { t: 0, v: null }, BD = { t: 0, v: null, p: null };
 module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify }) => {
   const esc = (s) => String(s).replace(/'/g, "''");
@@ -72,10 +72,11 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   const REC = ['Medal', 'obs64', 'obs32', 'StreamlabsOBS', 'XSplit.Core'];
   async function fondStart() {
     const stream = !!FL().stream, liste = stream ? APPS.filter(a => !['Medal'].includes(a)) : APPS;
+    { const l = await core.fond(liste, stream ? REC : []); if (l) { journal.ecrire('Applications en fond mises en retrait : ' + l.length); return l; } }
     const r = await ps(`$o=@();Add-Type -Namespace VB -Name Mem -MemberDefinition '[System.Runtime.InteropServices.DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(System.IntPtr h);';foreach($p in (Get-Process -Name ${liste.map(a => "'" + a + "'").join(',')} -EA SilentlyContinue)){try{$o+=[pscustomobject]@{i=$p.Id;p=[string]$p.PriorityClass};$p.PriorityClass='BelowNormal';[VB.Mem]::EmptyWorkingSet($p.Handle)|Out-Null}catch{}};${stream ? `foreach($p in (Get-Process -Name ${REC.map(a => "'" + a + "'").join(',')} -EA SilentlyContinue)){try{$o+=[pscustomobject]@{i=$p.Id;p=[string]$p.PriorityClass};$p.PriorityClass='AboveNormal'}catch{}};` : ''}if($o.Count){ConvertTo-Json -InputObject @($o) -Compress}else{'[]'}`);
     try { const l = JSON.parse(r.out || '[]'); journal.ecrire('Applications en fond mises en retrait : ' + l.length); return l; } catch { return []; }
   }
-  async function fondStop(l) { for (const x of l || []) if (/^[A-Za-z]+$/.test(x.p) && Number.isInteger(x.i)) await ps(`$q=Get-Process -Id ${x.i} -EA SilentlyContinue;if($q){try{$q.PriorityClass='${x.p}'}catch{}}`); }
+  async function fondStop(l) { for (const x of l || []) if (/^[A-Za-z]+$/.test(x.p) && Number.isInteger(x.i)) if (!(await core.setprio(x.i, x.p))) await ps(`$q=Get-Process -Id ${x.i} -EA SilentlyContinue;if($q){try{$q.PriorityClass='${x.p}'}catch{}}`); }
   // Mémoire « en attente » de Windows (cache) : vidée pendant le jeu quand la mémoire libre devient faible → moins de saccades. Rien n'est perdu.
   const PURGE = `Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public static class VBMem{[DllImport("advapi32.dll",SetLastError=true)]static extern bool OpenProcessToken(IntPtr h,uint a,out IntPtr t);[DllImport("advapi32.dll",SetLastError=true,CharSet=CharSet.Unicode)]static extern bool LookupPrivilegeValue(string s,string n,out long l);[DllImport("advapi32.dll",SetLastError=true)]static extern bool AdjustTokenPrivileges(IntPtr t,bool d,ref TP n,int l,IntPtr p,IntPtr r);[DllImport("ntdll.dll")]static extern int NtSetSystemInformation(int c,IntPtr i,int l);[StructLayout(LayoutKind.Sequential)]struct TP{public int Count;public long Luid;public int Attr;}public static int Purge(){IntPtr t;if(!OpenProcessToken(System.Diagnostics.Process.GetCurrentProcess().Handle,0x28,out t))return -1;TP p=new TP();p.Count=1;p.Attr=2;if(!LookupPrivilegeValue(null,"SeProfileSingleProcessPrivilege",out p.Luid))return -2;AdjustTokenPrivileges(t,false,ref p,0,IntPtr.Zero,IntPtr.Zero);IntPtr m=Marshal.AllocHGlobal(4);Marshal.WriteInt32(m,4);int r=NtSetSystemInformation(80,m,4);Marshal.FreeHGlobal(m);return r;}}';`;
   async function memoire(force) {
@@ -122,7 +123,8 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     const l = store.get('analyses') || []; l.push(an); store.set('analyses', l.slice(-20)); return an;
   }
   let tickJeu = false; let cur = null;
-  const tl = () => new Promise(r => exec('tasklist /fo csv /nh', { windowsHide: true, maxBuffer: 1e7 }, (e, o) => r((o || '').split('\n').map(l => (l.split('","')[0] || '').replace(/"/g, '').toLowerCase()).filter(Boolean))));
+  const tl0 = () => new Promise(r => exec('tasklist /fo csv /nh', { windowsHide: true, maxBuffer: 1e7 }, (e, o) => r((o || '').split('\n').map(l => (l.split('","')[0] || '').replace(/"/g, '').toLowerCase()).filter(Boolean))));
+  const tl = async () => { const l = await core.procs(); return l ? l.map(x => x.toLowerCase()) : tl0(); };
   // Si VB OPTI a été fermé pendant une partie, on la récupère au démarrage
   setTimeout(() => { try { const x = store.get('partieCours'); if (x && x.fin - x.debut > 60000) { const p = store.get('parties') || []; p.push({ jeu: x.jeu, debut: x.debut, fin: x.fin }); store.set('parties', p.slice(-200)); } store.set('partieCours', null); } catch {} }, 3000);
   setInterval(async () => {
@@ -147,8 +149,9 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
           cur.fond = await fondStart(); cur.timer = timerStart(); // le boost FPS profite aussi des réglages système (priorité du jeu pour Windows)
           if (pf.power) { cur.power = await R.lire('power'); sauvSession(cur); await R.appliquer('power', pf.power, 'profil'); }
           if (pf.fermer !== false) for (const n of c.ferme) {
-            const r = await ps(`$p=Get-Process -Name '${n}' -EA SilentlyContinue|Select-Object -First 1;if($p){$p.Path;Stop-Process -Name '${n}' -Force -EA SilentlyContinue}`);
-            const path = (r.out.split('\n')[0] || '').trim(); if (/\.exe$/i.test(path)) cur.fermes.push(path);
+            let path = await core.kill(n);
+            if (path === null) { const r = await ps(`$p=Get-Process -Name '${n}' -EA SilentlyContinue|Select-Object -First 1;if($p){$p.Path;Stop-Process -Name '${n}' -Force -EA SilentlyContinue}`); path = (r.out.split('\n')[0] || '').trim(); }
+             if (/\.exe$/i.test(path)) cur.fermes.push(path);
           }
         }
         if (c.lat) { await new Promise(r => setTimeout(r, 45000)); /* on attend la fin du chargement du jeu avant les réglages : pas de saccade au lancement */ if (!cur) return; if (!cur.fond) cur.fond = await fondStart(); if (!cur.timer) { cur.timer = timerStart(); } await latenceStart(cur); notify('Mode sans délai', g.nom + ' : ' + ((cur.sys && cur.sys.ok) || 0) + ' réglage(s) système + réseau optimisés.'); }
@@ -186,7 +189,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       const gj = GAMES.find(g => g.nom === nom), l = LAUNCH[nom] || (gj && gj.exe ? { exe: gj.exe } : gj && gj.id ? { uri: 'steam://rungameid/' + gj.id } : null); if (!gj || !l || (l.exe && !fs.existsSync(l.exe))) return false;
       if (nom === 'FiveM') { try { await API.fivemAdminOff(); } catch {} } // optimisation FiveM : plus de lancement en mode administrateur (FiveM seulement)
       await API.optimiser();
-      for (const n of FL().ferme) await ps(`Stop-Process -Name '${n}' -Force -EA SilentlyContinue`);
+      for (const n of FL().ferme) if ((await core.kill(n)) === null) await ps(`Stop-Process -Name '${n}' -Force -EA SilentlyContinue`);
       if (l.exe) { // FiveM sans administrateur : on le lance via l'Explorateur de Windows pour qu'il ne reçoive pas les droits admin de VB OPTI
         if (nom === 'FiveM' && store.get('fivemSansAdmin')) spawn('explorer.exe', [l.exe], { detached: true, stdio: 'ignore' }).unref(); else spawn(l.exe, l.args || [], { detached: true, stdio: 'ignore' }).unref(); }
       else shell.openExternal(l.uri);

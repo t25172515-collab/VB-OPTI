@@ -1,6 +1,6 @@
 {
   "name": "vb-opti",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "VB OPTI - Optimiseur PC gaming",
   "main": "src/main.js",
   "author": "VB OPTI",
@@ -26,6 +26,9 @@
       "build/icon.png",
       "build/icon.ico",
       "package.json"
+    ],
+    "extraResources": [
+      { "from": "core", "to": "core", "filter": ["vbcore.exe"] }
     ],
     "win": {
       "target": "nsis",

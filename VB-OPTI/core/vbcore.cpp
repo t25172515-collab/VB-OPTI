@@ -1,0 +1,354 @@
+// VB OPTI - noyau natif (C++). Petit programme appelé par l'application : rapide, sans PowerShell.
+// Commandes : ver | procs | prio <classe> <nom>... | fond --bas <nom>... --haut <nom>... | setprio <pid> <classe> | kill <nom> | regget <clé> <nom> | regset <clé> <nom> <nombre> | regdel <clé> <nom>
+//             size <dossier>... | clean <dossier>...
+// Règles de sécurité : jamais de réseau, jamais d'écriture ailleurs que dans le registre demandé,
+// et « clean » refuse les dossiers système / racines / chemins avec « .. ».
+#ifndef UNICODE
+#define UNICODE
+#endif
+#ifndef _UNICODE
+#define _UNICODE
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <shellapi.h>
+#include <tlhelp32.h>
+#include <psapi.h>
+#include <string>
+#include <vector>
+#include <cstdio>
+#include <cstdlib>
+#include <cstdint>
+#include <cwctype>
+
+typedef std::wstring W;
+
+static std::string u8(const W& w) {
+  if (w.empty()) return std::string();
+  int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+  std::string s((size_t)n, '\0');
+  WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &s[0], n, nullptr, nullptr);
+  return s;
+}
+static void out(const std::string& s) {
+  HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+  DWORD n = 0;
+  if (h && h != INVALID_HANDLE_VALUE && !s.empty()) WriteFile(h, s.data(), (DWORD)s.size(), &n, nullptr);
+}
+static void err(const std::string& s) {
+  HANDLE h = GetStdHandle(STD_ERROR_HANDLE);
+  DWORD n = 0;
+  if (h && h != INVALID_HANDLE_VALUE && !s.empty()) WriteFile(h, s.data(), (DWORD)s.size(), &n, nullptr);
+}
+
+// ---------- Registre ----------
+static bool parseKey(const W& p, HKEY& root, W& sub) {
+  size_t i = p.find(L'\\');
+  W r = (i == W::npos) ? p : p.substr(0, i);
+  sub = (i == W::npos) ? W() : p.substr(i + 1);
+  if (!r.empty() && r.back() == L':') r.pop_back();
+  for (auto& c : r) c = (wchar_t)towupper(c);
+  if (r == L"HKCU" || r == L"HKEY_CURRENT_USER") root = HKEY_CURRENT_USER;
+  else if (r == L"HKLM" || r == L"HKEY_LOCAL_MACHINE") root = HKEY_LOCAL_MACHINE;
+  else return false;
+  return true;
+}
+static int regget(const W& p, const W& n) {
+  HKEY root; W sub;
+  if (!parseKey(p, root, sub)) { err("cle invalide"); return 2; }
+  HKEY k;
+  if (RegOpenKeyExW(root, sub.c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) return 0; // clé absente = pas de valeur
+  DWORD type = 0, size = 0;
+  if (RegQueryValueExW(k, n.c_str(), nullptr, &type, nullptr, &size) != ERROR_SUCCESS) { RegCloseKey(k); return 0; }
+  if (type == REG_DWORD && size == 4) {
+    DWORD v = 0; size = 4;
+    if (RegQueryValueExW(k, n.c_str(), nullptr, &type, (LPBYTE)&v, &size) == ERROR_SUCCESS) out(std::to_string((unsigned long)v));
+  } else if (type == REG_SZ || type == REG_EXPAND_SZ) {
+    std::vector<wchar_t> b(size / 2 + 2, 0); DWORD sz = size;
+    if (RegQueryValueExW(k, n.c_str(), nullptr, &type, (LPBYTE)b.data(), &sz) == ERROR_SUCCESS) out(u8(W(b.data())));
+  }
+  RegCloseKey(k);
+  return 0;
+}
+static int regset(const W& p, const W& n, const W& val) {
+  HKEY root; W sub;
+  if (!parseKey(p, root, sub)) { err("cle invalide"); return 2; }
+  wchar_t* fin = nullptr;
+  unsigned long long x = wcstoull(val.c_str(), &fin, 10);
+  if (val.empty() || (fin && *fin)) { err("valeur invalide"); return 2; }
+  HKEY k; DWORD disp = 0;
+  LONG r = RegCreateKeyExW(root, sub.c_str(), 0, nullptr, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &k, &disp);
+  if (r != ERROR_SUCCESS) { err("ouverture refusee (" + std::to_string((long)r) + ")"); return 2; }
+  DWORD v = (DWORD)x;
+  r = RegSetValueExW(k, n.c_str(), 0, REG_DWORD, (const BYTE*)&v, sizeof(v));
+  RegCloseKey(k);
+  if (r != ERROR_SUCCESS) { err("ecriture refusee (" + std::to_string((long)r) + ")"); return 2; }
+  return 0;
+}
+static int regdel(const W& p, const W& n) {
+  HKEY root; W sub;
+  if (!parseKey(p, root, sub)) { err("cle invalide"); return 2; }
+  HKEY k;
+  if (RegOpenKeyExW(root, sub.c_str(), 0, KEY_SET_VALUE | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) return 0;
+  LONG r = RegDeleteValueW(k, n.c_str());
+  RegCloseKey(k);
+  if (r != ERROR_SUCCESS && r != ERROR_FILE_NOT_FOUND) { err("suppression refusee (" + std::to_string((long)r) + ")"); return 2; }
+  return 0;
+}
+
+// ---------- Processus ----------
+static int procs() {
+  HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (s == INVALID_HANDLE_VALUE) { err("snapshot impossible"); return 2; }
+  PROCESSENTRY32W e; e.dwSize = sizeof(e);
+  std::string o;
+  if (Process32FirstW(s, &e)) do { o += u8(e.szExeFile); o += '\n'; } while (Process32NextW(s, &e));
+  CloseHandle(s);
+  out(o);
+  return 0;
+}
+
+// ---------- Dossiers ----------
+static W expand(const W& p) {
+  DWORD n = ExpandEnvironmentStringsW(p.c_str(), nullptr, 0);
+  if (!n) return p;
+  std::vector<wchar_t> b(n + 1, 0);
+  ExpandEnvironmentStringsW(p.c_str(), b.data(), n + 1);
+  W r(b.data());
+  while (r.size() > 3 && (r.back() == L'\\' || r.back() == L'/')) r.pop_back();
+  return r;
+}
+static bool isLink(DWORD a) { return (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0; }
+
+static uint64_t sizeOf(const W& dir, int depth) {
+  if (depth > 40) return 0;
+  uint64_t t = 0;
+  WIN32_FIND_DATAW f;
+  HANDLE h = FindFirstFileExW((dir + L"\\*").c_str(), FindExInfoBasic, &f, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+  if (h == INVALID_HANDLE_VALUE) return 0;
+  do {
+    if (!wcscmp(f.cFileName, L".") || !wcscmp(f.cFileName, L"..")) continue;
+    if (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { if (!isLink(f.dwFileAttributes)) t += sizeOf(dir + L"\\" + f.cFileName, depth + 1); }
+    else t += ((uint64_t)f.nFileSizeHigh << 32) | f.nFileSizeLow;
+  } while (FindNextFileW(h, &f));
+  FindClose(h);
+  return t;
+}
+
+// Supprime le contenu (pas le dossier lui-même). Ce qui est utilisé par Windows est simplement ignoré.
+static void viderDossier(const W& dir, int depth) {
+  if (depth > 40) return;
+  WIN32_FIND_DATAW f;
+  HANDLE h = FindFirstFileExW((dir + L"\\*").c_str(), FindExInfoBasic, &f, FindExSearchNameMatch, nullptr, 0);
+  if (h == INVALID_HANDLE_VALUE) return;
+  std::vector<std::pair<W, DWORD>> l;
+  do {
+    if (!wcscmp(f.cFileName, L".") || !wcscmp(f.cFileName, L"..")) continue;
+    l.push_back({ W(f.cFileName), f.dwFileAttributes });
+  } while (FindNextFileW(h, &f));
+  FindClose(h);
+  for (auto& e : l) {
+    W full = dir + L"\\" + e.first;
+    if (e.second & FILE_ATTRIBUTE_DIRECTORY) {
+      if (isLink(e.second)) { RemoveDirectoryW(full.c_str()); continue; } // lien : on retire le lien, jamais la cible
+      viderDossier(full, depth + 1);
+      RemoveDirectoryW(full.c_str());
+    } else {
+      if (e.second & FILE_ATTRIBUTE_READONLY) SetFileAttributesW(full.c_str(), FILE_ATTRIBUTE_NORMAL);
+      DeleteFileW(full.c_str());
+    }
+  }
+}
+
+static W minus(W s) { for (auto& c : s) c = (wchar_t)towlower(c); return s; }
+static bool sur(const W& p) { // chemin autorisé pour « clean » ?
+  if (p.size() < 8) return false;
+  if (p.find(L"..") != W::npos) return false;
+  if (p.size() < 3 || p[1] != L':' || p[2] != L'\\') return false;
+  int comp = 0; size_t i = 3;
+  while (i < p.size()) { size_t j = p.find(L'\\', i); if (j == W::npos) j = p.size(); if (j > i) comp++; i = j + 1; }
+  if (comp < 2) return false;
+  const wchar_t* interdits[] = { L"USERPROFILE", L"WINDIR", L"SystemRoot", L"ProgramFiles", L"ProgramFiles(x86)", L"ProgramData", L"SystemDrive", L"HOMEPATH", L"PUBLIC", L"ALLUSERSPROFILE" };
+  W m = minus(p);
+  for (auto v : interdits) {
+    W x = minus(expand(W(L"%") + v + L"%"));
+    if (x.size() > 3 && x[0] != L'%' && m == x) return false;
+  }
+  W users = minus(expand(L"%SystemDrive%\\Users"));
+  if (m == users) return false;
+  return true;
+}
+
+static int sizeCmd(const std::vector<W>& a) {
+  uint64_t t = 0;
+  for (auto& d : a) { W p = expand(d); if (p.find(L"..") != W::npos) continue; t += sizeOf(p, 0); }
+  out(std::to_string((unsigned long long)t));
+  return 0;
+}
+static int cleanCmd(const std::vector<W>& a) {
+  uint64_t avant = 0, apres = 0; int refus = 0;
+  for (auto& d : a) {
+    W p = expand(d);
+    if (!sur(p)) { refus++; continue; }
+    DWORD at = GetFileAttributesW(p.c_str());
+    if (at == INVALID_FILE_ATTRIBUTES || !(at & FILE_ATTRIBUTE_DIRECTORY) || isLink(at)) continue;
+    avant += sizeOf(p, 0);
+    viderDossier(p, 0);
+    apres += sizeOf(p, 0);
+  }
+  out(std::to_string((unsigned long long)(avant > apres ? avant - apres : 0)));
+  if (refus) err("dossiers refuses : " + std::to_string(refus));
+  return 0;
+}
+
+// ---------- Priorités et applications (FPS Boost) ----------
+static bool joker(const W& t, const W& p, size_t i = 0, size_t j = 0) { // comparaison sans casse, « * » = n'importe quoi
+  while (j < p.size()) {
+    if (p[j] == L'*') { for (size_t k = i; k <= t.size(); k++) if (joker(t, p, k, j + 1)) return true; return false; }
+    if (i >= t.size() || towlower(t[i]) != towlower(p[j])) return false;
+    i++; j++;
+  }
+  return i == t.size();
+}
+static W baseNom(const W& exe) { // « chrome.exe » -> « chrome » (comme le nom de processus de Windows)
+  if (exe.size() > 4 && minus(exe.substr(exe.size() - 4)) == L".exe") return exe.substr(0, exe.size() - 4);
+  return exe;
+}
+struct Proc { DWORD pid; W nom; };
+static std::vector<Proc> listeProcs(const std::vector<W>& motifs) {
+  std::vector<Proc> r;
+  HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+  if (s == INVALID_HANDLE_VALUE) return r;
+  PROCESSENTRY32W e; e.dwSize = sizeof(e);
+  DWORD moi = GetCurrentProcessId();
+  if (Process32FirstW(s, &e)) do {
+    if (e.th32ProcessID == moi || e.th32ProcessID == 0 || e.th32ProcessID == 4) continue;
+    W b = baseNom(e.szExeFile);
+    for (auto& m : motifs) if (joker(b, m)) { r.push_back({ e.th32ProcessID, b }); break; }
+  } while (Process32NextW(s, &e));
+  CloseHandle(s);
+  return r;
+}
+static bool classeVers(const W& n, DWORD& c) {
+  W m = minus(n);
+  if (m == L"idle") c = IDLE_PRIORITY_CLASS;
+  else if (m == L"belownormal") c = BELOW_NORMAL_PRIORITY_CLASS;
+  else if (m == L"normal") c = NORMAL_PRIORITY_CLASS;
+  else if (m == L"abovenormal") c = ABOVE_NORMAL_PRIORITY_CLASS;
+  else if (m == L"high") c = HIGH_PRIORITY_CLASS;
+  else return false; // pas de « temps réel » : trop risqué
+  return true;
+}
+static const char* classeNom(DWORD c) {
+  switch (c) {
+    case IDLE_PRIORITY_CLASS: return "Idle";
+    case BELOW_NORMAL_PRIORITY_CLASS: return "BelowNormal";
+    case NORMAL_PRIORITY_CLASS: return "Normal";
+    case ABOVE_NORMAL_PRIORITY_CLASS: return "AboveNormal";
+    case HIGH_PRIORITY_CLASS: return "High";
+  }
+  return nullptr;
+}
+static bool protege(const W& b) { // jamais touchés, même si demandé
+  const wchar_t* l[] = { L"system", L"idle", L"registry", L"smss", L"csrss", L"wininit", L"winlogon", L"lsass", L"services", L"svchost", L"dwm", L"explorer", L"fontdrvhost", L"MsMpEng" };
+  W m = minus(b);
+  for (auto x : l) if (m == minus(x)) return true;
+  return false;
+}
+static int prioCmd(const std::vector<W>& a) {
+  DWORD c;
+  if (a.size() < 2 || !classeVers(a[0], c)) { err("classe invalide"); return 2; }
+  std::vector<W> m(a.begin() + 1, a.end());
+  int n = 0;
+  for (auto& p : listeProcs(m)) {
+    if (protege(p.nom)) continue;
+    HANDLE h = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, p.pid);
+    if (!h) continue;
+    if (SetPriorityClass(h, c)) n++;
+    CloseHandle(h);
+  }
+  out(std::to_string(n));
+  return 0;
+}
+static int fondCmd(const std::vector<W>& a) {
+  std::vector<W> bas, haut; int mode = 0;
+  for (auto& x : a) { if (x == L"--bas") mode = 1; else if (x == L"--haut") mode = 2; else if (mode == 1) bas.push_back(x); else if (mode == 2) haut.push_back(x); }
+  std::string o = "[";
+  bool premier = true;
+  for (int pass = 0; pass < 2; pass++) {
+    const std::vector<W>& m = pass == 0 ? bas : haut;
+    if (m.empty()) continue;
+    DWORD cible = pass == 0 ? BELOW_NORMAL_PRIORITY_CLASS : ABOVE_NORMAL_PRIORITY_CLASS;
+    for (auto& p : listeProcs(m)) {
+      if (protege(p.nom)) continue;
+      HANDLE h = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, FALSE, p.pid);
+      if (!h) continue;
+      DWORD avant = GetPriorityClass(h);
+      const char* nom = classeNom(avant);
+      if (nom && SetPriorityClass(h, cible)) {
+        if (pass == 0) EmptyWorkingSet(h); // vide la mémoire de travail de l'appli en fond (elle la reprend si besoin)
+        if (!premier) o += ",";
+        o += "{\"i\":" + std::to_string((unsigned long)p.pid) + ",\"p\":\"" + nom + "\"}";
+        premier = false;
+      }
+      CloseHandle(h);
+    }
+  }
+  o += "]";
+  out(o);
+  return 0;
+}
+static int setPrioCmd(const std::vector<W>& a) {
+  DWORD c;
+  if (a.size() != 2 || !classeVers(a[1], c)) { err("arguments invalides"); return 2; }
+  wchar_t* fin = nullptr; unsigned long pid = wcstoul(a[0].c_str(), &fin, 10);
+  if (a[0].empty() || (fin && *fin) || pid == 0) { err("pid invalide"); return 2; }
+  HANDLE h = OpenProcess(PROCESS_SET_INFORMATION, FALSE, (DWORD)pid);
+  if (!h) return 0; // le processus n'existe plus : rien à remettre
+  SetPriorityClass(h, c);
+  CloseHandle(h);
+  return 0;
+}
+static int killCmd(const std::vector<W>& a) {
+  if (a.size() != 1) { err("un seul nom attendu"); return 2; }
+  if (a[0].find(L'*') != W::npos || a[0].empty() || protege(a[0])) { err("nom refuse"); return 2; }
+  std::vector<W> m{ a[0] };
+  bool premier = true;
+  for (auto& p : listeProcs(m)) {
+    if (protege(p.nom)) continue;
+    HANDLE h = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, p.pid);
+    if (!h) continue;
+    if (premier) { // chemin du premier exemplaire, pour pouvoir le relancer après la partie
+      wchar_t b[MAX_PATH * 2]; DWORD n = MAX_PATH * 2;
+      if (QueryFullProcessImageNameW(h, 0, b, &n)) out(u8(W(b, n)));
+      premier = false;
+    }
+    TerminateProcess(h, 1);
+    CloseHandle(h);
+  }
+  return 0;
+}
+
+int main() {
+  int argc = 0;
+  LPWSTR* av = CommandLineToArgvW(GetCommandLineW(), &argc);
+  if (!av || argc < 2) { err("usage : vbcore <commande>"); return 1; }
+  W c = av[1];
+  std::vector<W> a;
+  for (int i = 2; i < argc; i++) a.push_back(av[i]);
+  int r = 1;
+  if (c == L"ver") { out("vbcore 2"); r = 0; }
+  else if (c == L"procs") r = procs();
+  else if (c == L"regget" && a.size() == 2) r = regget(a[0], a[1]);
+  else if (c == L"regset" && a.size() == 3) r = regset(a[0], a[1], a[2]);
+  else if (c == L"regdel" && a.size() == 2) r = regdel(a[0], a[1]);
+  else if (c == L"prio") r = prioCmd(a);
+  else if (c == L"fond") r = fondCmd(a);
+  else if (c == L"setprio") r = setPrioCmd(a);
+  else if (c == L"kill") r = killCmd(a);
+  else if (c == L"size") r = sizeCmd(a);
+  else if (c == L"clean") r = cleanCmd(a);
+  else err("commande inconnue");
+  LocalFree(av);
+  return r;
+}

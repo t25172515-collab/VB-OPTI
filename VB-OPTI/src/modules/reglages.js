@@ -7,8 +7,10 @@ const store = require('./stockage');
 const simu = require('./simu');
 const journal = require('./journal');
 
-const rg = async (p, n) => { const r = await ps(`(Get-ItemProperty -Path '${p}' -Name '${n}' -EA SilentlyContinue).'${n}'`); return r.out === '' ? null : Number(r.out); };
-const rs = (p, n, v) => ps(`New-Item -Path '${p}' -Force|Out-Null;Set-ItemProperty -Path '${p}' -Name '${n}' -Value ${v} -Type DWord`);
+const core = require('./core');
+const rg = async (p, n) => { const c = await core.regget(p, n); if (c !== null) return c === '' ? null : Number(c); const r = await ps(`(Get-ItemProperty -Path '${p}' -Name '${n}' -EA SilentlyContinue).'${n}'`); return r.out === '' ? null : Number(r.out); };
+const rs = async (p, n, v) => { if (await core.regset(p, n, v)) return { ok: true, out: '', err: '' }; return rs0(p, n, v); };
+const rs0 = (p, n, v) => ps(`New-Item -Path '${p}' -Force|Out-Null;Set-ItemProperty -Path '${p}' -Name '${n}' -Value ${v} -Type DWord`);
 const GB = 'HKCU:\\Software\\Microsoft\\GameBar', GC = 'HKCU:\\System\\GameConfigStore',
   GD = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR',
   VF = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects',

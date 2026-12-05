@@ -1,6 +1,9 @@
 // Nettoyage : fichiers temporaires + cache FiveM (dossiers précis uniquement)
 const { ps } = require('./powershell');
 const simu = require('./simu');
+const core = require('./core');
+// Liste des dossiers d'une catégorie, au format « %VAR% » pour le noyau natif (null = catégorie sans dossiers)
+const liste = (k) => D[k] ? (D[k].match(/"([^"]+)"/g) || []).map(x => x.slice(1, -1).replace(/\$env:(\w+)/g, '%$1%')) : null;
 const F = '$env:LOCALAPPDATA\\FiveM\\FiveM.app\\data';
 const D = {
   temp: '"$env:TEMP","$env:WINDIR\\Temp"',
@@ -11,10 +14,12 @@ Object.assign(D, { navigateurs: '"$env:LOCALAPPDATA\\Google\\Chrome\\User Data\\
 exports.scan = async (k) => {
   if (k === 'corbeille') return Number((await ps('$s=0;(New-Object -ComObject Shell.Application).NameSpace(0xA).Items()|%{$s+=$_.Size};[int64]$s')).out) || 0;
   if (!D[k]) return 0;
+  { const n = await core.size(liste(k)); if (n !== null) return n; }
   const r = await ps(`$s=0;foreach($d in @(${D[k]})){if(Test-Path $d){$s+=(Get-ChildItem $d -Recurse -Force -EA SilentlyContinue|Measure-Object Length -Sum).Sum}};[int64]$s`);
   return Number(r.out) || 0;
 };
-const vider0 = (k) => k === 'corbeille' ? ps('Clear-RecycleBin -Force -EA SilentlyContinue') : !D[k] ? Promise.resolve() : ps(`foreach($d in @(${D[k]})){if(Test-Path $d){Get-ChildItem $d -Force -EA SilentlyContinue|Remove-Item -Recurse -Force -EA SilentlyContinue}}`);
+const vider0 = async (k) => { if (k !== 'corbeille' && D[k]) { const n = await core.clean(liste(k)); if (n !== null) return; } return vider1(k); };
+const vider1 = (k) => k === 'corbeille' ? ps('Clear-RecycleBin -Force -EA SilentlyContinue') : !D[k] ? Promise.resolve() : ps(`foreach($d in @(${D[k]})){if(Test-Path $d){Get-ChildItem $d -Force -EA SilentlyContinue|Remove-Item -Recurse -Force -EA SilentlyContinue}}`);
 exports.ping = async () => Number((await ps('(Test-Connection 1.1.1.1 -Count 4 | Measure-Object ResponseTime -Average).Average')).out) || null;
 
 exports.vider = (k) => simu.actif() ? (simu.note('nettoyage ' + k), Promise.resolve()) : vider0(k);

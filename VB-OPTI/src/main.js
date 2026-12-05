@@ -59,7 +59,9 @@ function pmStart(proc, procs) { // FPS via PresentMon (outil externe optionnel, 
   };
   lancer('f2');
 }
-const tasklist = () => new Promise(r => exec('tasklist /fo csv /nh', { windowsHide: true, maxBuffer: 1e7 }, (e, o) => r((o || '').split('\n').map(l => (l.split('","')[0] || '').replace(/"/g, '').trim()).filter(Boolean))));
+const core = require('./modules/core');
+const tasklist0 = () => new Promise(r => exec('tasklist /fo csv /nh', { windowsHide: true, maxBuffer: 1e7 }, (e, o) => r((o || '').split('\n').map(l => (l.split('","')[0] || '').replace(/"/g, '').trim()).filter(Boolean))));
+const tasklist = async () => (await core.procs()) || tasklist0();
 const jeuEnCours = async () => { const n = await tasklist(); for (const g of GAMES) { const m = n.filter(x => GAMES.match(g, x)); if (m.length) { const bons = m.filter(x => !/(_BE|_EAC|crash|browser|launcher|helper|setup)/i.test(x) && /\.exe$/i.test(x)); return { nom: g.nom, proc: bons.find(x => /gtaprocess|shipping|gta5/i.test(x)) || bons[0] || m[0], procs: bons.length ? bons : m }; } } return null; };
 function ovAppliquer(c, show) {
   const n = Object.values(c.champs).filter(Boolean).length;
@@ -296,6 +298,7 @@ const API = {
   },
   async priorite(nom) {
     const g = GAMES.find(x => x.nom === nom); if (!g) return 0;
+    { const n = await core.prio('High', g.proc.split('|')); if (n !== null) return n; }
     const r = await ps(`$n=0;Get-Process -Name ${g.proc.split('|').map(x => "'" + x + "'").join(',')} -EA SilentlyContinue|%{$_.PriorityClass='High';$n++};$n`);
     return Number(r.out.split('\n').pop()) || 0;
   },
@@ -446,6 +449,7 @@ const verifDemarrage = async () => { try {
   const f = API.fpsGet(), res = { t: Date.now(), voulus: ks.length, actifs, remis: rev.length, tache, autostart: !!p.autostart, boost: !!f.actif, sansDelai: !!f.lat, fivem: !!store.get('fivemSansAdmin') };
   store.set('verifDem', res); journal.ecrire('Vérification au démarrage : ' + actifs + '/' + ks.length + ' réglages actifs, ' + rev.length + ' remis, FPS boost ' + (f.actif ? 'activé' : 'désactivé') + ', sans délai ' + (f.lat ? 'activé' : 'désactivé') + ', lancement avec Windows ' + (tache ? 'actif' : 'inactif'));
 } catch (e) { journal.ecrire('Vérification au démarrage : ' + e); } };
+API.coreEtat = () => core.etat().then(e => ({ actif: e.actif }));
 API.verifEtat = () => store.get('verifDem') || null;
 API.verifLancer = async () => { await verifDemarrage(); return store.get('verifDem'); };
 setTimeout(verifDemarrage, 20000); setInterval(garde, 30 * 60 * 1000);

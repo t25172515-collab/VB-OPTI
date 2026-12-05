@@ -8,7 +8,7 @@
     'Micro-freezes': 'Micro-freezes', 'Sauvegarde et partage': 'Backup and sharing', 'Historique': 'History', 'Mises à jour': 'Updates', 'Paramètres': 'Settings', 'Assistant': 'Assistant', 'Diagnostic': 'Diagnostics',
     'Matériel et BIOS': 'Hardware and BIOS', 'Analyse disque': 'Disk analysis', 'Désinstalleur': 'Uninstaller', 'Fichiers temporaires': 'Temporary files', 'Réparation Windows': 'Windows repair', 'CPU — priorité des processus': 'CPU — process priority',
     'Packs graphiques': 'Graphics packs', 'Profils par jeu': 'Game profiles', 'Boîte noire': 'Black box', 'Mes parties': 'My matches', 'Ventilateurs et températures': 'Fans and temperatures', 'Historique et restauration': 'History and restore',
-    'Mises à jour et nouveautés': 'Updates and what\'s new', 'Téléchargements': 'Downloads', 'Forfait Free ·': 'Free plan ·', 'Mettre à niveau': 'Upgrade', 'VB OPTI — TABLEAU DE BORD': 'VB OPTI — DASHBOARD',
+    'Mises à jour et nouveautés': 'Updates and what\'s new', 'Téléchargements': 'Downloads', 'VB OPTI — TABLEAU DE BORD': 'VB OPTI — DASHBOARD',
     'Lance un jeu avec ton PC déjà optimisé.': 'Launch a game with your PC already optimized.', 'Ajouter un jeu': 'Add a game', 'Ton jeu n\'est pas dans la liste ? Choisis son .exe.': 'Your game is not in the list? Pick its .exe.',
     'Lancer optimisé': 'Launch optimized', 'Retirer de la liste': 'Remove from list', 'Réglages du boost': 'Boost settings', 'Profil du jeu': 'Game profile', 'Graphismes': 'Graphics',
     'Détecté sur ce PC': 'Detected on this PC', 'Non détecté': 'Not detected', 'En cours de jeu': 'In game', 'PARTIES': 'MATCHES', 'TEMPS': 'TIME', 'DERNIÈRE': 'LAST',

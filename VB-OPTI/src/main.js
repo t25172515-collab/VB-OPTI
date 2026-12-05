@@ -368,10 +368,10 @@ const API = {
       Fortnite: ['C:\\Program Files\\Epic Games\\Fortnite\\FortniteGame\\Binaries\\Win64\\FortniteClient-Win64-Shipping.exe'] };
     for (const [n, L] of Object.entries(C)) { o[n] = null; const f = L.find(x => fs.existsSync(x)); if (f) { try { const img = await app.getFileIcon(f, { size: 'large' }); if (!img.isEmpty()) o[n] = img.toDataURL(); } catch {} } }
     // autres jeux : on cherche leur .exe dans leur dossier d'installation (4 niveaux au maximum)
-    const cherche = (d, noms, n) => { if (n > 4) return null; let l = []; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { return null; }
+    let vus = 0; const cherche = (d, noms, n) => { if (n > 3 || vus > 4000) return null; let l = []; try { l = fs.readdirSync(d, { withFileTypes: true }); vus += l.length; } catch { return null; }
       for (const e of l) if (e.isFile() && noms.includes(e.name.toLowerCase())) return d + '\\' + e.name;
       for (const e of l) if (e.isDirectory() && !/^(_redist|redist|engine|__installer|crashreport|easyanticheat|battleye)/i.test(e.name)) { const r = cherche(d + '\\' + e.name, noms, n + 1); if (r) return r; } return null; };
-    for (const g of GAMES) { if (o[g.nom] !== undefined) continue; o[g.nom] = null; try { const d = dossierJeu(g); if (!d) continue; const f = g.exe && fs.existsSync(g.exe) ? g.exe : cherche(d, g.proc.toLowerCase().replace(/\*/g, '').split('|').map(x => x + '.exe'), 0); if (f) { const img = await app.getFileIcon(f, { size: 'large' }); if (!img.isEmpty()) o[g.nom] = img.toDataURL(); } } catch {} }
+    for (const g of GAMES) { if (o[g.nom] !== undefined) continue; o[g.nom] = null; try { vus = 0; await new Promise(r => setImmediate(r)); const d = dossierJeu(g); if (!d) continue; const f = g.exe && fs.existsSync(g.exe) ? g.exe : cherche(d, g.proc.toLowerCase().replace(/\*/g, '').split('|').map(x => x + '.exe'), 0); if (f) { const img = await app.getFileIcon(f, { size: 'large' }); if (!img.isEmpty()) o[g.nom] = img.toDataURL(); } } catch {} }
     icoCache = o;
     return o;
   },
@@ -383,6 +383,7 @@ const API = {
 Object.assign(API, require('./modules/jeux2')({ ps, si, store, API, GAMES }));
 Object.assign(API, require('./modules/extras')({ ps, si, store, R, GAMES, API, shell, dialog, getWin: () => win, notify: (t, b) => { if ((store.get('prefs') || {}).notif !== false) new Notification({ title: t, body: b, icon: ICONE_NOTIF, silent: false }).show(); } }));
 Object.assign(API, require('./modules/outils')({ ps, store, API }));
+Object.assign(API, require('./modules/extras2')({ ps, store, API, GAMES, N, journal, notify: (t, b) => { if ((store.get('prefs') || {}).notif !== false) new Notification({ title: t, body: b, icon: ICONE_NOTIF }).show(); } }));
 setTimeout(demCount, 5000);
 // Filets de sécurité : une erreur imprévue est notée dans le journal, l'appli ne se ferme pas
 API.jsErreur = (t) => { journal.ecrire('Interface : ' + String(t).slice(0, 600)); return true; };
@@ -417,7 +418,7 @@ app.whenReady().then(() => {
   setTimeout(async () => { try { const p = store.get('prefs') || {}; if (p.majAuto === false || global.VB_JEU) return; const r = await API.majVerif(); if (r && r.neuf && r.setup && win && !win.isDestroyed()) win.webContents.send('maj', { v: r.v, setup: r.setup, taille: r.taille, notes: r.notes }); } catch {} }, 25000);
   setInterval(ovTick, 1500); ovAppliquer(ovCfg(), false);
   // Préchauffage : on lit les réglages et les icônes pendant que la fenêtre s'ouvre, pour que le tableau de bord soit prêt tout de suite
-  R.etatComplet(true).catch(() => {}); API.jeuxIcones().catch(() => {}); if (API.biosCache) API.biosCache(); adapte();
+  R.etatComplet(true).catch(() => {}); try { bibli(); } catch {} if (API.biosCache) API.biosCache(); adapte(); setTimeout(() => API.jeuxIcones().catch(() => {}), 6000); // les icônes (recherche dans les dossiers de jeux) après l'ouverture, pas pendant
   journal.ecrire(`Démarrage VB OPTI ${app.getVersion()} · Electron ${process.versions.electron} · Windows ${os.release()}`);
   // Téléchargements : uniquement ceux lancés par l'utilisateur, enregistrés dans « VB OPTI Downloads », jamais exécutés
   win.webContents.session.on('will-download', (e, item) => {

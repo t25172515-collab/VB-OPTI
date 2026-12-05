@@ -28,7 +28,7 @@ P.fps = async () => {
   $('#sv').onclick = async () => { await api('fpsSet', { actif: $('#fa').checked, ferme: [...document.querySelectorAll('#page [data-a]:checked')].map(e => e.dataset.a) }); ok('Enregistré.'); };
 };
 P.profils = async () => {
-  const [c, IC] = await Promise.all([api('fpsGet'), icones()]);
+  const [c, IC] = await Promise.all([api('fpsGet'), iconesVite()]);
   $('#page').innerHTML = head('OPTIMISATION', 'Profils par jeu', "Réglages appliqués automatiquement au lancement du jeu (nécessite « FPS boost automatique » activé).") +
     c.jeux.map(j => { const p = c.profils[j] || { power: '', fermer: true }; return `<div class="card"><div class="row" style="margin:0;justify-content:space-between"><b>${IC[j] ? `<img class="gci" src="${IC[j]}" alt="">` : ''}${j}</b><span><select data-p="${j}">${POWER.map(o => `<option value="${o[0]}" ${p.power === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select> <label><input type="checkbox" data-f="${j}" ${p.fermer !== false ? 'checked' : ''}> Fermer les applis</label></span></div></div>`; }).join('') + `<button class="b1" id="sv">Enregistrer</button>`;
   $('#sv').onclick = async () => { const o = {}; c.jeux.forEach(j => o[j] = { power: document.querySelector(`[data-p="${j}"]`).value, fermer: document.querySelector(`[data-f="${j}"]`).checked }); await api('fpsSet', { profils: o }); ok('Profils enregistrés.'); };
@@ -300,14 +300,18 @@ P.overlay = async () => {
 
 // ===== Page « Mes jeux » : tes jeux, ton temps de jeu, lancement optimisé en un clic =====
 P.jeux = async () => {
-  const [L, pa, IC] = await Promise.all([api('jeuxInfo'), api('parties'), icones()]);
+  const [L, pa, IC] = await Promise.all([api('jeuxInfo'), api('parties'), iconesVite()]);
   const stat = n => { const x = pa.filter(q => q.jeu === n), t = x.reduce((a, q) => a + (q.fin - q.debut), 0), l = x[x.length - 1]; return { n: x.length, t, l }; };
   const tri = L.filter(g => g.detecte || g.base).sort((a, b) => (b.enCours - a.enCours) || (b.detecte - a.detecte));
   $('#page').innerHTML = head('ESSENTIEL', 'Mes jeux', 'Lance un jeu avec ton PC déjà optimisé.') + '<div class="row" style="justify-content:flex-start"><button class="b1" id="ja">＋ Ajouter un jeu</button><small style="opacity:.7">Ton jeu n\'est pas dans la liste ? Choisis son .exe.</small></div>' +
     `<div class="gj">${tri.map(g => { const s = stat(g.nom); return `<div class="card ${g.detecte ? '' : 'off'}">${gBan(g.nom, IC[g.nom], g.enCours ? '● En cours de jeu' : g.detecte ? '● Détecté sur ce PC' : '○ Non détecté')}<div class="gc">
       ${s.n ? `<div class="gs"><div><small>PARTIES</small><b>${s.n}</b></div><div><small>TEMPS</small><b>${s.t ? dur(s.t) : '—'}</b></div><div><small>DERNIÈRE</small><b>${s.l ? new Date(s.l.fin).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' }) : '—'}</b></div></div>` : ''}
-      ${g.detecte ? `<div class="row">${g.lancer ? `<button class="b1" data-l="${E(g.nom)}">▶ Lancer optimisé</button>` : '<small style="opacity:.7">Lance-le comme d\'habitude : VB OPTI l\'optimise dès qu\'il démarre.</small>'}<details class="mn"><summary class="b2" title="Plus d'options">⋯</summary><div><a onclick="go('graph')">Graphismes</a><a onclick="go('fps')">Réglages du boost</a><a onclick="go('profils')">Profil du jeu</a>${g.perso ? `<a data-r="${E(g.nom)}">Retirer de la liste</a>` : ''}</div></details></div>` : ''}</div></div>`; }).join('')}</div>`;
+      ${g.detecte ? `<div class="row">${g.lancer ? `<button class="b1" data-l="${E(g.nom)}">▶ Lancer optimisé</button>` : '<small style="opacity:.7">Lance-le comme d\'habitude : VB OPTI l\'optimise dès qu\'il démarre.</small>'}<details class="mn"><summary class="b2" title="Plus d'options">⋯</summary><div><a onclick="go('graph')">Graphismes</a><a onclick="go('fps')">Réglages du boost</a><a onclick="go('profils')">Profil du jeu</a><a data-rp="${E(g.nom)}">Réparer le jeu</a>${g.perso ? `<a data-r="${E(g.nom)}">Retirer de la liste</a>` : ''}</div></details></div>` : ''}</div></div>`; }).join('')}</div>`;
   $('#ja').onclick = async () => { const r = await api('jeuAjouter'); if (r.annule) return; if (!r.ok) return modal('Ajouter un jeu', '<p>' + E(r.t) + '</p>', 'OK', ''); ICO = null; ok(r.nom + ' ajouté.'); go('jeux'); };
+  document.querySelectorAll('#page [data-rp]').forEach(a => a.onclick = async () => { const n = a.dataset.rp;
+    if (!await modal('Réparer ' + n, '<p>VB OPTI vide les caches du jeu (ils se reconstruisent tout seul) et, sur Steam, lance la vérification des fichiers. Tes sauvegardes et réglages ne sont pas touchés. Ferme le jeu avant.</p>', 'Réparer')) return;
+    const r = await api('jeuReparer', n); if (!r.ok) return modal('Réparer ' + n, '<p>' + E(r.t) + '</p>', 'OK', '');
+    modal('Réparation de ' + n, (r.faits.length ? '<p><b>Fait :</b></p><ul>' + r.faits.map(x => '<li>' + E(x) + '</li>').join('') + '</ul>' : '') + (r.conseils.length ? '<p><b>À savoir :</b></p><ul>' + r.conseils.map(x => '<li>' + E(x) + '</li>').join('') + '</ul>' : ''), 'OK', ''); });
   document.querySelectorAll('#page [data-r]').forEach(a => a.onclick = async () => { if (await modal('Retirer ' + a.dataset.r, '<p>Le jeu n\'est plus suivi par VB OPTI. Rien n\'est supprimé sur ton PC.</p>', 'Retirer')) { await api('jeuRetirer', a.dataset.r); ICO = null; go('jeux'); } });
   document.querySelectorAll('#page [data-l]').forEach(b => b.onclick = async () => {
     const n = b.dataset.l, ok = await modal('Lancer ' + n + ' en mode optimisé', '<p>VB OPTI applique tes réglages de performance, puis lance le jeu. Tout est remis à la fermeture. Réversible via « Historique ».</p>', 'Lancer');

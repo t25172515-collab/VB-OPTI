@@ -349,3 +349,12 @@ html.cache *,html.cache *::before,html.cache *::after{animation-play-state:pause
 #majov p{opacity:.75;line-height:1.5}
 #majov .sp{width:46px;height:46px;margin:0 auto 18px;border:4px solid #2b303a;border-top-color:#4da3ff;border-radius:50%;animation:majspin 1s linear infinite}
 @keyframes majspin{to{transform:rotate(360deg)}}
+
+/* v2.15 réactivité : animations beaucoup plus courtes (la page apparaît quasi instantanément) */
+@keyframes pg{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+#page.in{animation:pg .16s ease-out}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#page.in .fxi{animation:rise .2s ease-out backwards;animation-delay:calc(min(var(--i,0),6)*18ms)}
+.box,.box{animation:pop .16s ease-out}.ov{animation:fade .12s ease-out}.toast{animation:slide .18s ease-out}
+.card{transition:border-color .12s,transform .12s,box-shadow .15s}
+#nav a,.b1,.b2,button{transition-duration:.1s!important}

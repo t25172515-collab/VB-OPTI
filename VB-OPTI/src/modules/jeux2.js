@@ -135,8 +135,8 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
         const dir = path.join(require('os').homedir(), 'Downloads', 'VB OPTI Downloads'); fs.mkdirSync(dir, { recursive: true });
         const f = path.join(dir, 'VB-OPTI-Setup.exe'); fs.writeFileSync(f, buf); journal.ecrire('Mise à jour téléchargée : ' + f);
         { const m = u.match(/\/releases\/download\/v?([^/]+)\//); store.set('majAttendue', { v: m ? m[1] : '', de: app.getVersion(), t: Date.now() }); }
-        // L'installeur démarre 3 s après la fermeture de l'appli (pour qu'aucun fichier ne soit encore utilisé), installe sans question, puis relance VB OPTI
-        try { require('child_process').spawn('cmd.exe', ['/c', 'ping -n 4 127.0.0.1 >nul & start "" "' + f + '" /S --force-run'], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref(); }
+        // L'installeur est lancé directement (aucune fenêtre noire) : il installe sans question, ferme l'ancienne appli lui-même, puis relance VB OPTI
+        try { require('child_process').spawn(f, ['/S', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); }
         catch (e) { const er = await shell.openPath(f); if (er) return { ok: false, t: 'Impossible de lancer l\'installeur : ' + er }; }
         setTimeout(() => app.quit(), 800); return { ok: true };
       } catch (e) { return { ok: false, t: 'Impossible d\'écrire l\'installeur (' + e.message + ').' }; }

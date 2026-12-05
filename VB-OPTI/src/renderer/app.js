@@ -6,7 +6,7 @@ let NAVID = 0;
 const LECT = new Set(['grInfo', 'grPlan', 'majInfo', 'etat', 'jeux', 'jeuxInfo', 'scan', 'scanEtape', 'scanEtapes', 'diagnostic', 'sante', 'materiel', 'programmes', 'processus', 'boite', 'demarrageListe', 'dnsEtat', 'dnsBench', 'disqueTaille', 'disqueDossiers', 'dlListe', 'parties', 'freezes', 'fpsGet', 'ovGet', 'inputlag', 'infos', 'ventilateurs', 'ventEtat', 'suiviEtat', 'analyses']);
 // Pages instantanées : pour les lectures qui changent rarement, on affiche tout de suite la dernière valeur connue
 // et on relit en arrière-plan ; si Windows donne autre chose, la page se met à jour toute seule. Toute modification vide ce cache.
-const SWR = new Set(['etat', 'jeux', 'jeuxInfo', 'grInfo', 'parties', 'fpsGet', 'ovGet', 'demarrageListe']), CACHE = {}, NOCLEAR = new Set(['machine', 'compte', 'live', 'win', 'ping', 'temps', 'latence', 'prenom', 'jeuxIcones', 'consent', 'init', 'prefsGet', 'autotest', 'jsErreur', 'vbFluidite']); let PAGE = 'dash';
+const SWR = new Set(['etat', 'jeux', 'jeuxInfo', 'grInfo', 'parties', 'fpsGet', 'ovGet', 'demarrageListe']), CACHE = {}, NOCLEAR = new Set(['piloteEtat', 'disquesEtat', 'vitesseTest', 'machine', 'compte', 'live', 'win', 'ping', 'temps', 'latence', 'prenom', 'jeuxIcones', 'consent', 'init', 'prefsGet', 'autotest', 'jsErreur', 'vbFluidite']); let PAGE = 'dash';
 const erreur = (titre, detail) => { const d = String(detail || 'Erreur inconnue').replace(/^Error invoking remote method 'api': (Error: )?/, '');
   return modal('⚠ ' + E(titre), `<p>${E(d)}</p><p class="mut">Rien n'a été cassé : les réglages déjà appliqués restent annulables dans « Historique ».</p><p><button class="b2" id="ce">📋 Copier l'erreur</button></p>`, 'OK', '');
   const b = document.getElementById('ce'); if (b) b.onclick = () => { try { navigator.clipboard.writeText('VB OPTI ' + titre + ' : ' + d); b.textContent = '✔ Copié'; } catch {} }; };
@@ -46,6 +46,7 @@ let JG = 'FiveM';
 // Couleurs propres à chaque jeu + icônes lues sur le PC (cache) + bannière illustrée (motifs originaux, pas de logos)
 const GCOL = { FiveM: ['#ff8a2a', '#7a2200'], 'GTA V': ['#3ddc84', '#0a3d22'], VALORANT: ['#ff4655', '#4a0d16'], Fortnite: ['#9b7bff', '#1c3a8a'], 'Counter-Strike 2': ['#f5a623', '#3a2a0a'], 'Apex Legends': ['#e5322d', '#3a0b0a'], 'Call of Duty': ['#8aa05a', '#1c2410'], 'League of Legends': ['#c8aa6e', '#0a1e3a'], 'Rocket League': ['#2a8cff', '#0a1f4a'], 'Overwatch 2': ['#f99e1a', '#2a2f3a'], 'Rainbow Six Siege': ['#9aa3b0', '#1a1f28'], Rust: ['#c0502d', '#2a120a'], PUBG: ['#f2a900', '#2a2200'], 'Marvel Rivals': ['#ee3b3b', '#2a0a3a'], 'Dota 2': ['#d33b2c', '#2a0a0a'], 'Destiny 2': ['#7aa6d6', '#1a2330'], Roblox: ['#e2231a', '#222'], 'Escape from Tarkov': ['#b0a070', '#222'], 'Elden Ring': ['#d4af37', '#2a2210'], 'Cyberpunk 2077': ['#fcee0a', '#2a1a3a'], 'Red Dead Redemption 2': ['#b22222', '#2a1010'], 'Helldivers 2': ['#f2c200', '#1a1a1a'], 'Genshin Impact': ['#5fb6d6', '#1a2a4a'] };
 let ICO = null; const icones = () => ICO || (ICO = window.vb.api('jeuxIcones').catch(() => ({})).then(o => Object.assign(o || {}, { FiveM: 'fivem.png' })));
+const iconesVite = () => Promise.race([icones(), new Promise(r => setTimeout(() => r({}), 300))]); // la page n'attend jamais plus de 0,3 s les icônes
 const gBan = (nom, ico, sous) => { const [c1, c2] = GCOL[nom] || ['#777', '#222'];
   return `<div class="gb" style="--g1:${c1};--g2:${c2}" data-l="${E(nom[0])}"><i></i><div class="gn">${ico ? `<img class="gi" src="${ico}" alt="">` : `<div class="gi l">${E(nom[0])}</div>`}<div><b>${E(nom)}</b><small>${sous}</small></div></div></div>`; };
 let H = { cpu: [], gpu: [], ram: [] }, timer, I = {};
@@ -98,7 +99,7 @@ const echec = () => ok("Windows n'a pas pris ce réglage en compte : il n'a pas 
 const P = {
   bientot: () => $('#page').innerHTML = `<div class="card"><h2>Bientôt disponible</h2><p class="mut">Cette page sera ajoutée dans une prochaine version de VB OPTI.</p></div>`,
   async dash() {
-    const [s, j, IC] = await Promise.all([api('etat'), api('jeux'), icones()]), d = new Date().toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' }), h = new Date().getHours();
+    const [s, j, IC] = await Promise.all([api('etat'), api('jeux'), iconesVite()]), d = new Date().toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long' }), h = new Date().getHours();
     const mal = s.checks.map((c, i) => ({ c, i })).filter(x => !x.c.ok), n = mal.length;
     const titre = s.score >= 90 ? 'Ton PC est au top' : s.score >= 75 ? 'Ton PC est bien réglé' : s.score >= 60 ? 'Ton PC peut mieux faire' : "Ton PC a besoin d'être optimisé";
     $('#page').innerHTML = `<div class="top"><div style="display:flex;align-items:center;gap:14px"><img class="pp" src="avatar.jpg" alt=""><div><small>${d}</small><h1>${h < 18 ? 'Bonjour' : 'Bonsoir'}, <span id="pn" contenteditable title="Cliquer pour modifier">${I.prenom}</span></h1></div></div>${I.admin ? '<span class="adm">● Administrateur</span>' : ''}</div>
@@ -138,7 +139,7 @@ const P = {
   },
   conf() {
     $('#page').innerHTML = `<div class="card"><h2>Confidentialité</h2><p><b>Données lues :</b> CPU/GPU/RAM, infos du BIOS (lecture seule), réglages Windows (plan d'alimentation, Mode Jeu, Game DVR, effets visuels), taille des dossiers temporaires, liste des jeux installés.</p>
-    <p><b>Stockage :</b> un seul fichier local (AppData de VB OPTI) : consentement, prénom, historique des modifications. Aucune donnée n'est envoyée ; l'app ne se connecte à Internet que si tu lances toi-même un téléchargement, un ping, une comparaison de DNS, une vérification de mise à jour (aussi au démarrage, désactivable dans « Mises à jour »), l'installation du compteur FPS (PresentMon) ou un lien VirusTotal (seule l'empreinte du fichier est envoyée, via ton navigateur).</p><button class="b2" id="ef">Tout effacer</button></div>`;
+    <p><b>Stockage :</b> un seul fichier local (AppData de VB OPTI) : consentement, prénom, historique des modifications. Aucune donnée n'est envoyée ; l'app ne se connecte à Internet que si tu lances toi-même un téléchargement, un ping, une comparaison de DNS, un test de vitesse Internet (Cloudflare et sites de jeux), une vérification de mise à jour (aussi au démarrage, désactivable dans « Mises à jour »), l'installation du compteur FPS (PresentMon) ou un lien VirusTotal (seule l'empreinte du fichier est envoyée, via ton navigateur).</p><button class="b2" id="ef">Tout effacer</button></div>`;
     $('#ef').onclick = async () => { if (await modal('Tout effacer', '<p>Supprime consentement, prénom et historique. L\'app redémarre.</p>')) api('effacer'); };
   },
   async infos() { const i = await api('infos'); $('#page').innerHTML = `<div class="card"><h2>Infos PC</h2><ul><li>Processeur : ${i.cpu} (${i.coeurs})</li><li>Carte graphique : ${i.gpu}</li><li>Mémoire : ${i.ram}</li><li>Système : ${i.os}</li></ul></div>`; },

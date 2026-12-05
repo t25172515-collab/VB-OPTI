@@ -66,6 +66,10 @@ module.exports = ({ ps, store, API }) => {
     async toutRemettre() {
       const out = { win: 0, graph: [], actions: 0, echecs: [] };
       out.win = await R.restaurer();
+      if (!out.win && !(store.get('hist') || []).length) { // aucun historique (réinstallation) : on remet les valeurs par défaut de Windows
+        try { const e = await R.etat(true); for (const k of Object.keys(R.defauts)) if (e[k] !== undefined && e[k] !== R.defauts[k]) { await R.appliquer(k, R.defauts[k], 'defauts'); out.win++; } out.defauts = true; } catch (x) { journal.ecrire('Remise aux défauts : ' + x); }
+      }
+      if (store.get('conc')) { try { await API.concStop(); } catch {} }
       for (const x of Object.keys(store.get('graph') || {})) { const r = await API.grRestaurer(x); if (r.ok) out.graph.push(x); else out.echecs.push(x + ' : ' + r.t); }
       const a = [...(store.get('actions') || [])].reverse();
       for (let i = 0; i < a.length; i++) { let ok = false; try { const rr = await (ORIG[a[i].undo.fn] || API[a[i].undo.fn])(a[i].undo.arg); ok = rr === true || (a[i].undo.fn !== 'demarrageSet' && !!rr); } catch {} if (ok) out.actions++; else out.echecs.push(a[i].txt); }

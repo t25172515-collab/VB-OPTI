@@ -96,12 +96,12 @@ P.radeon = async () => {
 };
 
 // ---- Mises à jour et nouveautés
-const NOUV = [['1.0.0', ['Première version publique de VB OPTI.', 'Score du PC, optimisation en un clic, réglages Windows réversibles, boost FPS et mode sans délai avec profils Normal / Performance / Stream.', 'Mes jeux (FiveM, GTA V, VALORANT, Fortnite), graphismes, overlay FPS, après la partie, ventilateurs, BIOS, analyse du PC.', "S'adapte à ton PC : Intel ou AMD, NVIDIA, AMD ou Intel, portable ou fixe.", 'Mises à jour en un clic depuis GitHub.']]];
+const NOUV = [['1.0.1', ['Mises à jour : le dépôt GitHub est déjà rempli, il suffit de cliquer sur « Vérifier les mises à jour ». Publication automatique des nouvelles versions.', "Réinstallation : l'historique est gardé quand tu désinstalles l'appli, et le désinstalleur te demande si tu veux remettre tes réglages Windows comme avant.", 'Historique vide : le bouton « Remettre par défaut » remet les réglages Windows aux valeurs par défaut et remet les notifications.']], ['1.0.0', ['Première version publique de VB OPTI.', 'Score du PC, optimisation en un clic, réglages Windows réversibles, boost FPS et mode sans délai avec profils Normal / Performance / Stream.', 'Mes jeux (FiveM, GTA V, VALORANT, Fortnite), graphismes, overlay FPS, après la partie, ventilateurs, BIOS, analyse du PC.', "S'adapte à ton PC : Intel ou AMD, NVIDIA, AMD ou Intel, portable ou fixe.", 'Mises à jour en un clic depuis GitHub.']]];
 P.maj = async () => {
   const m = await api('majInfo');
   $('#page').innerHTML = head('SYSTÈME', 'Mises à jour et nouveautés', 'VB OPTI ne se connecte à Internet que quand tu cliques sur « Vérifier ».') +
     `<div class="card"><b>Version installée : ${E(m.version)}</b>
-    <p class="mut">Pour recevoir les mises à jour, indique le dépôt GitHub où tu publies VB OPTI (format <b>pseudo/depot</b>).</p>
+    <p class="mut">Les mises à jour viennent de GitHub. Rien à régler : clique sur « Vérifier ».</p>
     <div class="row" style="justify-content:flex-start"><input id="dp" placeholder="pseudo/depot" value="${E(m.depot)}" style="background:#12151a;border:1px solid #2b303a;color:#eee;border-radius:8px;padding:8px;min-width:240px"><button class="b2" id="ds">Enregistrer</button><button class="b1" id="vv">Vérifier les mises à jour</button></div><p><label><input type="checkbox" id="ma"> Me prévenir au démarrage s'il y a une nouvelle version <small class="mut">(une seule vérification, rien n'est installé sans ton accord)</small></label></p><p id="mr"></p></div>
     ${NOUV.map(n => `<div class="card"><b>Version ${n[0]}</b><ul>${n[1].map(x => `<li>${E(x)}</li>`).join('')}</ul></div>`).join('')}`;
   api('majAutoGet').then(v => { if ($('#ma')) $('#ma').checked = v; }); $('#ma').onchange = e => api('majAutoSet', e.target.checked);
@@ -158,14 +158,15 @@ P.histo = async () => {
   const h = await api('histo');
   const vide = !h.win.length && !h.graph.length && !h.actions.length;
   $('#page').innerHTML = head('SYSTÈME', 'Historique et restauration', "Tout ce que VB OPTI a modifié sur ce PC, au même endroit. Chaque ligne peut être annulée.") +
-    `<div class="card"><div class="row" style="margin:0;justify-content:space-between"><div><b>Tout remettre comme avant</b><p class="mut" style="margin:4px 0 0">Annule les réglages Windows, les graphismes des jeux, le DNS et les programmes de démarrage modifiés. Ferme tes jeux avant.</p></div><button class="b1" id="ta" ${vide ? 'disabled' : ''}>↺ Tout remettre</button></div></div>
+    `<div class="card"><div class="row" style="margin:0;justify-content:space-between"><div><b>Tout remettre comme avant</b><p class="mut" style="margin:4px 0 0">${vide ? 'Aucun historique (appli réinstallée ?). Ce bouton remet les réglages Windows aux valeurs par défaut de Windows.' : 'Annule les réglages Windows, les graphismes des jeux, le DNS et les programmes de démarrage modifiés. Ferme tes jeux avant.'}</p></div><button class="b1" id="ta">${vide ? '↺ Remettre par défaut' : '↺ Tout remettre'}</button></div></div>
     <div class="card"><b>Réglages Windows</b><ul>${h.win.slice().reverse().map(x => `<li>${new Date(x.t).toLocaleString('fr-BE')} — ${E(OPT[x.k] ? OPT[x.k].t.split(' — ')[0] : x.k)} : ${E(lib(x.k, x.avant))} → <b>${E(lib(x.k, x.apres))}</b></li>`).join('') || '<li class="mut">Aucune modification</li>'}</ul></div>
     <div class="card"><b>Graphismes des jeux</b><ul>${h.graph.map(x => `<li>${E(x.jeu)} — ${x.preset === 'fps' ? 'FPS max' : 'Équilibré'} (${x.n} réglages) — ${new Date(x.date).toLocaleDateString('fr-BE')} <button class="b2 mini" onclick="go('graph')">Gérer</button></li>`).join('') || '<li class="mut">Aucune modification</li>'}</ul></div>
     <div class="card"><b>DNS et démarrage</b><ul>${h.actions.map((x, i) => `<li>${new Date(x.t).toLocaleString('fr-BE')} — ${E(x.txt)} <button class="b2 mini" data-u="${i}">Annuler</button></li>`).join('') || '<li class="mut">Aucune modification</li>'}</ul></div>
-    ${h.conc ? '<div class="card"><b class="warn">Mode concentration en cours</b><p class="mut">Les notifications Windows sont coupées : elles reviennent à la fermeture du jeu.</p></div>' : ''}`;
+    ${h.conc ? '<div class="card"><b class="warn">Mode concentration en cours</b><p class="mut">Les notifications Windows sont coupées : elles reviennent à la fermeture du jeu.</p><button class="b2" id="cn">🔔 Remettre les notifications</button></div>' : ''}`;
+  if ($('#cn')) $('#cn').onclick = async () => { await api('concStop'); ok('Notifications remises.'); go('histo'); };
   document.querySelectorAll('#page [data-u]').forEach(b => b.onclick = async () => { const r = await api('annulerAction', Number(b.dataset.u)); if (!r) await modal('Annuler', "<p>Windows n'a pas pris l'annulation (lance VB OPTI en administrateur).</p>", 'OK', ''); go('histo'); });
   $('#ta').onclick = async () => {
-    if (!await modal('Tout remettre comme avant', '<p>VB OPTI va annuler toutes ses modifications (réglages Windows, graphismes, DNS, démarrage). Tes jeux doivent être fermés.</p>', 'Tout remettre')) return;
+    if (!await modal('Tout remettre comme avant', '<p>' + (vide ? 'VB OPTI va remettre les réglages Windows aux valeurs par défaut de Windows (elles peuvent différer de tes anciennes valeurs).' : 'VB OPTI va annuler toutes ses modifications (réglages Windows, graphismes, DNS, démarrage).') + ' Tes jeux doivent être fermés.</p>', 'Tout remettre')) return;
     const r = await api('toutRemettre');
     await modal('Terminé', `<ul><li>Réglages Windows remis : <b>${r.win}</b></li><li>Jeux remis : <b>${r.graph.join(', ') || 'aucun'}</b></li><li>DNS / démarrage remis : <b>${r.actions}</b></li></ul>${r.echecs.length ? '<p class="warn">⚠ Non remis : ' + r.echecs.map(E).join(' · ') + '</p>' : ''}`, 'OK', ''); go('histo'); };
 };

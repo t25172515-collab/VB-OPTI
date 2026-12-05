@@ -330,6 +330,9 @@ app.on('will-quit', () => { globalShortcut.unregisterAll(); pmStop(); });
 let nettoye = false; // à la fermeture : remet les réglages du mode sans délai / FPS boost
 app.on('before-quit', async (e) => { if (nettoye) return; e.preventDefault(); nettoye = true; try { await API.finJeu(); } catch {} app.quit(); });
 app.whenReady().then(() => {
+  if (process.argv.includes('--restaurer-tout')) { // lancé par le désinstallateur, seulement si tu as répondu Oui
+    setTimeout(() => app.exit(0), 90000); (async () => { try { await API.toutRemettre(); } catch {} app.exit(0); })(); return;
+  }
   win = new BrowserWindow({ width: 1280, height: 800, minWidth: 1000, minHeight: 650, frame: false, show: false, backgroundColor: '#000000',
     icon: path.join(__dirname, '../build/icon.ico'), webPreferences: { backgroundThrottling: false,  preload: path.join(__dirname, 'preload.js'), contextIsolation: true } });
   win.once('ready-to-show', () => win.show());
@@ -340,7 +343,7 @@ app.whenReady().then(() => {
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Ouvrir VB OPTI', click: () => win.show() }, { label: 'Quitter', click: () => { quitting = true; app.quit(); } }]));
   tray.on('click', () => win.show());
   appliquerRaccourci(API.prefsGet());
-  setTimeout(async () => { try { const p = store.get('prefs') || {}; if (!p.majAuto || !p.depot) return; const r = await API.majVerif(); if (r && r.neuf && Notification.isSupported()) new Notification({ title: 'VB OPTI', body: 'Version ' + r.v + ' disponible : ouvre « Mises à jour ».', icon: ICONE_NOTIF }).show(); } catch {} }, 25000);
+  setTimeout(async () => { try { const p = store.get('prefs') || {}; if (!p.majAuto) return; const r = await API.majVerif(); if (r && r.neuf && Notification.isSupported()) new Notification({ title: 'VB OPTI', body: 'Version ' + r.v + ' disponible : ouvre « Mises à jour ».', icon: ICONE_NOTIF }).show(); } catch {} }, 25000);
   setInterval(ovTick, 1500); ovAppliquer(ovCfg(), false);
   // Préchauffage : on lit les réglages et les icônes pendant que la fenêtre s'ouvre, pour que le tableau de bord soit prêt tout de suite
   R.etatComplet(true).catch(() => {}); API.jeuxIcones().catch(() => {}); if (API.biosCache) API.biosCache(); adapte();

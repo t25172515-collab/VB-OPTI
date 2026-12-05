@@ -1,6 +1,6 @@
 {
   "name": "vb-opti",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "VB OPTI - Optimiseur PC gaming",
   "main": "src/main.js",
   "author": "VB OPTI",
@@ -38,7 +38,7 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "VB OPTI",
-      "deleteAppDataOnUninstall": true,
+      "deleteAppDataOnUninstall": false,
       "artifactName": "VB-OPTI-Setup.exe",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico",

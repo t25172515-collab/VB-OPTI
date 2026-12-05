@@ -63,9 +63,9 @@ Le setup s'appelle toujours `VB-OPTI-Setup.exe` (dossier `dist` après `npm run 
 
 1. Dans GitHub Desktop : *File > Add local repository* (ce dossier), puis **Publish repository** en **public** (sinon personne ne peut télécharger).
 2. Sur github.com, dans ton dépôt : **Releases > Create a new release**, tag `v1.0.0`, glisse `VB-OPTI-Setup.exe` dedans, **Publish release**.
-3. Ouvre `docs/index.html`, remplace `TON-PSEUDO/TON-DEPOT` par ton pseudo et le nom du dépôt (ex. `vxpn/vb-opti`), puis *Commit* + *Push* dans GitHub Desktop.
+3. Ouvre `docs/index.html`, le dépôt `t25172515-collab/VB-OPTI` est déjà rempli, puis *Commit* + *Push* dans GitHub Desktop.
 4. Sur github.com : **Settings > Pages > Deploy from a branch > main > /docs > Save**.
-5. Ta page de téléchargement sera : `https://TON-PSEUDO.github.io/TON-DEPOT/` — le bouton lance le téléchargement dans le navigateur.
+5. Ta page de téléchargement sera : `https://t25172515-collab.github.io/VB-OPTI/` — le bouton lance le téléchargement dans le navigateur.
 
 Pour une mise à jour : rebuild, crée une nouvelle release avec le nouveau `VB-OPTI-Setup.exe` ; le lien « latest » pointe toujours vers la dernière.
 

@@ -16,7 +16,7 @@ ul{padding-left:20px;margin:8px 0}li{margin:4px 0}small,.m{color:var(--mut)}#msg
 <div class="card"><b>Si Windows affiche « Windows a protégé votre ordinateur »</b><p class="m">L'application n'est pas signée numériquement. Clique sur « Informations complémentaires » puis « Exécuter quand même » — uniquement si tu as téléchargé ce fichier depuis cette page.</p></div>
 </main><script>
 // À MODIFIER : ton pseudo GitHub et le nom du dépôt, ex. "vxpn/vb-opti"
-const GITHUB = 'TON-PSEUDO/TON-DEPOT';
+const GITHUB = 't25172515-collab/VB-OPTI';
 const btn = document.getElementById('dl'), msg = document.getElementById('msg');
 btn.href = 'https://github.com/' + GITHUB + '/releases/latest/download/VB-OPTI-Setup.exe';
 btn.addEventListener('click', e => { if (GITHUB.startsWith('TON-')) { e.preventDefault(); msg.style.display = 'block'; msg.textContent = 'Lien non configuré : modifie la ligne GITHUB dans docs/index.html (voir LISEZMOI.md).'; } });

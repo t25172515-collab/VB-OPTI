@@ -138,7 +138,7 @@ const P = {
   },
   conf() {
     $('#page').innerHTML = `<div class="card"><h2>Confidentialité</h2><p><b>Données lues :</b> CPU/GPU/RAM, infos du BIOS (lecture seule), réglages Windows (plan d'alimentation, Mode Jeu, Game DVR, effets visuels), taille des dossiers temporaires, liste des jeux installés.</p>
-    <p><b>Stockage :</b> un seul fichier local (AppData de VB OPTI) : consentement, prénom, historique des modifications. Aucune donnée n'est envoyée ; l'app ne se connecte à Internet que si tu lances toi-même un téléchargement, un ping, une comparaison de DNS, une vérification de mise à jour, l'installation du compteur FPS (PresentMon) ou un lien VirusTotal (seule l'empreinte du fichier est envoyée, via ton navigateur).</p><button class="b2" id="ef">Tout effacer</button></div>`;
+    <p><b>Stockage :</b> un seul fichier local (AppData de VB OPTI) : consentement, prénom, historique des modifications. Aucune donnée n'est envoyée ; l'app ne se connecte à Internet que si tu lances toi-même un téléchargement, un ping, une comparaison de DNS, une vérification de mise à jour (aussi au démarrage, désactivable dans « Mises à jour »), l'installation du compteur FPS (PresentMon) ou un lien VirusTotal (seule l'empreinte du fichier est envoyée, via ton navigateur).</p><button class="b2" id="ef">Tout effacer</button></div>`;
     $('#ef').onclick = async () => { if (await modal('Tout effacer', '<p>Supprime consentement, prénom et historique. L\'app redémarre.</p>')) api('effacer'); };
   },
   async infos() { const i = await api('infos'); $('#page').innerHTML = `<div class="card"><h2>Infos PC</h2><ul><li>Processeur : ${i.cpu} (${i.coeurs})</li><li>Carte graphique : ${i.gpu}</li><li>Mémoire : ${i.ram}</li><li>Système : ${i.os}</li></ul></div>`; },
@@ -146,6 +146,9 @@ const P = {
 window.addEventListener('unhandledrejection', e => { try { window.vb.api('jsErreur', 'promesse : ' + ((e.reason && e.reason.stack) || e.reason)); } catch {} });
 window.addEventListener('error', e => { try { window.vb.api('jsErreur', 'erreur : ' + e.message + ' (' + (e.filename || '').split('/').pop() + ':' + e.lineno + ')'); } catch {} });
 (async () => {
+  try { window.vb.onMaj && window.vb.onMaj(async m => { // une nouvelle version existe : une seule question, puis tout est automatique
+    if (!await modal('Nouvelle version ' + E(m.v), '<p>Une mise à jour de VB OPTI est disponible. VB OPTI la télécharge, l\'installe et se relance tout seul. Tes réglages sont gardés.</p>' + (m.notes ? '<p class="mut">' + E(m.notes).slice(0, 300).replace(/\n/g, '<br>') + '</p>' : ''), 'Mettre à jour', 'Plus tard')) return;
+    const r = await window.vb.api('majInstaller', { u: m.setup, silencieux: true }); }); } catch {}
   try { window.vb.onJeu && window.vb.onJeu(on => document.documentElement.classList.toggle('enjeu', !!on)); } catch {}
   menu(); I = await api('init'); if ($('#ppn')) $('#ppn').textContent = I.prenom; api('compte').then(c => { CPT = c; appliquerCompte(); }).catch(() => {});
   if (!I.admin) { const d = document.createElement('div'); d.id = 'adm';

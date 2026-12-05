@@ -119,18 +119,21 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
         const as = (j.assets || []).find(x => /setup.*\.exe$/i.test(x.name) && /^https:\/\/github\.com\//.test(x.browser_download_url || '')); return { v, neuf, notes: String(j.body || '').slice(0, 1500), url: j.html_url, setup: as ? as.browser_download_url : null, taille: as ? as.size : 0 };
       } catch { return { err: 'reseau' }; }
     },
-    async majInstaller(u) { // télécharge l'installeur (au clic, après confirmation) puis le lance
+    async majInstaller(u, silencieux) {
+      if (u && typeof u === 'object') { silencieux = u.silencieux; u = u.u; } // télécharge l'installeur (au clic, après confirmation) puis le lance
       if (typeof u !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/download\/.+\.exe$/i.test(u)) return { ok: false, t: 'Lien de mise à jour invalide.' };
       try {
         const r = await net.fetch(u, { headers: { 'User-Agent': 'VB-OPTI' } }); if (!r.ok) return { ok: false, t: 'Téléchargement refusé par GitHub (code ' + r.status + ').' };
         const buf = Buffer.from(await r.arrayBuffer()); if (buf.length < 1e6 || buf.slice(0, 2).toString() !== 'MZ') return { ok: false, t: 'Le fichier téléchargé n\'est pas un installeur valide.' };
         const dir = path.join(require('os').homedir(), 'Downloads', 'VB OPTI Downloads'); fs.mkdirSync(dir, { recursive: true });
         const f = path.join(dir, 'VB-OPTI-Setup.exe'); fs.writeFileSync(f, buf); journal.ecrire('Mise à jour téléchargée : ' + f);
-        const e = await shell.openPath(f); if (e) return { ok: false, t: 'Impossible de lancer l\'installeur : ' + e };
+        if (silencieux) { // installation sans questions, puis l'appli se relance toute seule
+          try { require('child_process').spawn(f, ['/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref(); } catch (e) { return { ok: false, t: 'Impossible de lancer l\'installeur : ' + e.message }; }
+        } else { const e = await shell.openPath(f); if (e) return { ok: false, t: 'Impossible de lancer l\'installeur : ' + e }; }
         setTimeout(() => app.quit(), 1500); return { ok: true };
       } catch (e) { return { ok: false, t: 'Pas de connexion à Internet, ou GitHub est inaccessible.' }; }
     },
-    majAutoGet: () => !!(store.get('prefs') || {}).majAuto,
+    majAutoGet: () => (store.get('prefs') || {}).majAuto !== false, // activé par défaut ; une case permet de le couper
     majAutoSet(v) { store.set('prefs', { ...(store.get('prefs') || {}), majAuto: !!v }); return true; },
     majOuvrir(u) { if (typeof u === 'string' && /^https:\/\/github\.com\//.test(u)) { shell.openExternal(u); return true; } return false; },
 

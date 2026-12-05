@@ -83,7 +83,7 @@ async function ovTick() {
     if (c.auto && !jeu) { if (ov && !ov.isDestroyed()) ov.hide(); pmStop(); return; }
     ovAppliquer(c, true);
     if (jeu && c.champs.fps) pmStart(jeu.proc, jeu.procs); else pmStop();
-    if (c.champs.gpu && Date.now() - gpuT > (global.VB_JEU ? 10000 : 3000)) { gpuT = Date.now(); ps(GPU_CMD).then(r => { gpuV = r.out === '' ? null : Number(r.out); }); }
+    if (c.champs.gpu && Date.now() - gpuT > (global.VB_JEU ? 30000 : 3000)) { gpuT = Date.now(); ps(GPU_CMD).then(r => { gpuV = r.out === '' ? null : Number(r.out); }); }
     if (c.champs.ping && Date.now() - pingT > 5000) { pingT = Date.now(); pingTcp(c.hote).then(v => { pingV = v; }); } // ping sans lancer de programme (connexion TCP), pour ne pas gêner le jeu
     const [l, m] = await Promise.all([si.currentLoad(), si.mem()]);
     if (ov && !ov.isDestroyed()) ov.webContents.send('ov', { fps: Date.now() - pmAt < 2500 ? pmFps : null, cpu: Math.round(l.currentLoad), gpu: gpuV, ram: Math.round(m.active / m.total * 100), ping: pingV, t: new Date().toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }), champs: c.champs, op: c.opacite });
@@ -343,7 +343,7 @@ app.whenReady().then(() => {
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Ouvrir VB OPTI', click: () => win.show() }, { label: 'Quitter', click: () => { quitting = true; app.quit(); } }]));
   tray.on('click', () => win.show());
   appliquerRaccourci(API.prefsGet());
-  setTimeout(async () => { try { const p = store.get('prefs') || {}; if (!p.majAuto) return; const r = await API.majVerif(); if (r && r.neuf && Notification.isSupported()) new Notification({ title: 'VB OPTI', body: 'Version ' + r.v + ' disponible : ouvre « Mises à jour ».', icon: ICONE_NOTIF }).show(); } catch {} }, 25000);
+  setTimeout(async () => { try { const p = store.get('prefs') || {}; if (p.majAuto === false || global.VB_JEU) return; const r = await API.majVerif(); if (r && r.neuf && r.setup && win && !win.isDestroyed()) win.webContents.send('maj', { v: r.v, setup: r.setup, taille: r.taille, notes: r.notes }); } catch {} }, 25000);
   setInterval(ovTick, 1500); ovAppliquer(ovCfg(), false);
   // Préchauffage : on lit les réglages et les icônes pendant que la fenêtre s'ouvre, pour que le tableau de bord soit prêt tout de suite
   R.etatComplet(true).catch(() => {}); API.jeuxIcones().catch(() => {}); if (API.biosCache) API.biosCache(); adapte();

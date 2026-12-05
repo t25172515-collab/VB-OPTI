@@ -20,7 +20,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   setInterval(() => { const n = Date.now(), d = n - last; last = n; if (FL().freeze && d > 700) { freezes.push({ t: n, ms: d }); if (freezes.length > 100) freezes.shift(); } }, 200);
 
   // --- Mode sans délai : uniquement pendant qu'un jeu tourne, tout est remis ensuite
-  const CIBLE_LAT = { nagle: 'pose', dvr: 'off', gamemode: 'on', cpumin: 'max' }, SVC = ['wuauserv', 'DoSvc', 'BITS', 'WSearch', 'DiagTrack', 'SysMain'];
+  const CIBLE_LAT = { nagle: 'pose', dvr: 'off', gamemode: 'on', cpumin: 'max' }, SVC = ['wuauserv', 'DoSvc', 'BITS', 'WSearch', 'DiagTrack']; // SysMain retiré : le couper ralentit le chargement des jeux
 
   // Réglages du système pour les jeux (priorité du jeu pour Windows, réseau non bridé, Wi-Fi sans économie d'énergie). Valeurs d'origine sauvegardées puis remises.
   const SP = 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile', GT = SP + '\\Tasks\\Games';
@@ -41,9 +41,8 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     for (const [p, n, t, v] of REG) { const o = await rd(p, n); if (norm(o) === norm(v)) continue; L.push({ p, n, t, o }); await wr(p, n, t, v); if (norm(await rd(p, n)) === norm(v)) ok++; }
     const pw = []; for (const [k, sub, st, v] of PW) { const o = await pwLire(sub, st); if (o !== null && o !== v) { pw.push({ k, sub, st, o }); await pwEcrire(sub, st, v); if ((await pwLire(sub, st)) === v) ok++; } }
     if (pw.length) await ps('powercfg /setactive SCHEME_CURRENT');
-    // Fusion des paquets réseau (RSC) : coupée pendant le jeu = moins de latence réseau
-    let rsc = null; const r1 = await ps('(Get-NetOffloadGlobalSetting -EA SilentlyContinue).ReceiveSegmentCoalescing');
-    if (/^Enabled$/i.test(r1.out)) { await ps('Set-NetOffloadGlobalSetting -ReceiveSegmentCoalescing Disabled -EA SilentlyContinue'); if (/^Disabled$/i.test((await ps('(Get-NetOffloadGlobalSetting).ReceiveSegmentCoalescing')).out)) { rsc = 'Enabled'; ok++; } }
+    // (la fusion des paquets réseau n'est plus touchée : changer ce réglage peut couper la connexion une seconde)
+    const rsc = null;
     // Le jeu utilise la carte graphique puissante (utile sur PC avec 2 cartes graphiques)
     let gpu = null; const g = GAMES.find(x => x.nom === s.jeu);
     if (g) { const pth = (await ps(`(Get-Process -Name '${g.proc.replace('*', '')}' -EA SilentlyContinue|Select-Object -First 1).Path`)).out.trim();
@@ -133,14 +132,14 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
           const pf = c.profils[g.nom] || {};
           await API.priorite(g.nom);
           if (!c.lat) await sysStart(cur);
-          cur.fond = await fondStart(); cur.timer = timerStart(); await memoire(true); // le boost FPS profite aussi des réglages système (priorité du jeu pour Windows)
+          cur.fond = await fondStart(); cur.timer = timerStart(); // le boost FPS profite aussi des réglages système (priorité du jeu pour Windows)
           if (pf.power) { cur.power = await R.lire('power'); await R.appliquer('power', pf.power, 'profil'); }
           if (pf.fermer !== false) for (const n of c.ferme) {
             const r = await ps(`$p=Get-Process -Name '${n}' -EA SilentlyContinue|Select-Object -First 1;if($p){$p.Path;Stop-Process -Name '${n}' -Force -EA SilentlyContinue}`);
             const path = (r.out.split('\n')[0] || '').trim(); if (/\.exe$/i.test(path)) cur.fermes.push(path);
           }
         }
-        if (c.lat) { if (!cur.fond) cur.fond = await fondStart(); if (!cur.timer) { cur.timer = timerStart(); await memoire(true); } await latenceStart(cur); notify('Mode sans délai', g.nom + ' : ' + ((cur.sys && cur.sys.ok) || 0) + ' réglage(s) système + réseau optimisés.'); }
+        if (c.lat) { await new Promise(r => setTimeout(r, 45000)); /* on attend la fin du chargement du jeu avant les réglages : pas de saccade au lancement */ if (!cur) return; if (!cur.fond) cur.fond = await fondStart(); if (!cur.timer) { cur.timer = timerStart(); } await latenceStart(cur); notify('Mode sans délai', g.nom + ' : ' + ((cur.sys && cur.sys.ok) || 0) + ' réglage(s) système + réseau optimisés.'); }
         if (c.conc) { cur.conc = await API.concStart(); }
       } else if (g && cur && c.alerte && Date.now() - (cur.tt || 0) > 15000) { // alerte surchauffe : une mesure toutes les 15 s, seulement pendant un jeu
         cur.tt = Date.now(); const t = await API.temps(), seuil = Number(c.seuil) || 85, max = Math.max(t.cpu || 0, t.gpu || 0); cur.tmax = Math.max(cur.tmax || 0, max);

@@ -2,7 +2,7 @@
 (() => {
   let L = 'fr'; try { L = localStorage.getItem('vbLang') === 'en' ? 'en' : 'fr'; } catch {}
   const EN = {
-    'ESSENTIEL': 'ESSENTIALS', 'PLUS': 'MORE', 'ACCUEIL': 'HOME', 'DIAGNOSTIC': 'DIAGNOSTICS', 'NETTOYAGE': 'CLEANING', 'OPTIMISATION': 'OPTIMIZATION', 'SURVEILLANCE': 'MONITORING', 'SYSTÈME': 'SYSTEM',
+    'ESSENTIEL': 'ESSENTIALS', 'PRO +': 'PRO +', 'ACCUEIL': 'HOME', 'DIAGNOSTIC': 'DIAGNOSTICS', 'NETTOYAGE': 'CLEANING', 'OPTIMISATION': 'OPTIMIZATION', 'SURVEILLANCE': 'MONITORING', 'SYSTÈME': 'SYSTEM',
     'Réduire': 'Collapse', 'Tableau de bord': 'Dashboard', 'Analyse du PC': 'PC analysis', 'Mes jeux': 'My games', 'Graphismes des jeux': 'Game graphics', 'Réglages Windows': 'Windows settings', 'FPS boost': 'FPS boost',
     'Nettoyage': 'Cleaning', 'Santé du PC': 'PC health', 'Après la partie': 'After the game', 'Ventilateurs': 'Fans', 'Pilote graphique': 'Graphics driver', 'Démarrage': 'Startup', 'Réseau': 'Network', 'Overlay FPS': 'FPS overlay',
     'Micro-freezes': 'Micro-freezes', 'Sauvegarde et partage': 'Backup and sharing', 'Historique': 'History', 'Mises à jour': 'Updates', 'Paramètres': 'Settings', 'Assistant': 'Assistant', 'Diagnostic': 'Diagnostics',

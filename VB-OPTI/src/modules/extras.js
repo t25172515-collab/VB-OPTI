@@ -24,7 +24,8 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
 
   // Réglages du système pour les jeux (priorité du jeu pour Windows, réseau non bridé, Wi-Fi sans économie d'énergie). Valeurs d'origine sauvegardées puis remises.
   const SP = 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile', GT = SP + '\\Tasks\\Games';
-  const REG = [[SP, 'NetworkThrottlingIndex', 'REG_DWORD', 4294967295], [SP, 'SystemResponsiveness', 'REG_DWORD', 0],
+  const REG = [[SP, 'NetworkThrottlingIndex', 'REG_DWORD', 4294967295], [SP, 'SystemResponsiveness', 'REG_DWORD', 10], // 10 = minimum raisonnable pour Windows (0 pourrait affamer les services en arrière-plan)
+   
     [GT, 'GPU Priority', 'REG_DWORD', 8], [GT, 'Priority', 'REG_DWORD', 6], [GT, 'Scheduling Category', 'REG_SZ', 'High'], [GT, 'SFIO Priority', 'REG_SZ', 'High']];
   const WIFI = ['SCHEME_CURRENT', '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1', '12bbebe6-58d6-4636-95bb-3217ef867c1a'];
   const rd = (p, n) => ps(`$v=(Get-ItemProperty -Path 'Registry::${p}' -Name '${n}' -EA SilentlyContinue).'${n}';if($null -eq $v){'ABSENT'}else{$v}`).then(r => r.out.trim());
@@ -61,6 +62,12 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     store.set('sysavant', null); journal.ecrire('Mode sans délai : réglages système remis');
   }
   setTimeout(async () => { try { if (store.get('sysavant') && !cur) await sysStop(null); } catch {} }, 8000);
+  // Au démarrage : si le PC s'est éteint ou l'appli a planté pendant une partie, on remet les réglages d'avant (jamais pendant un jeu)
+  setTimeout(async () => { try { const x = store.get('sessionAvant'); if (!x || cur) return; const n = await tl(); if (n.some(m => GAMES.some(g => GAMES.match(g, m)))) return;
+    for (const [k, a] of Object.entries(x.avant || {})) if (a !== 'perso') await R.appliquer(k, a, 'latence');
+    for (const sv of x.svc || []) if (/^[A-Za-z]+$/.test(sv)) await ps(`Start-Service -Name '${sv}' -EA SilentlyContinue`);
+    if (['eco', 'equilibre', 'perf', 'ultime'].includes(x.power)) await R.appliquer('power', x.power, 'profil');
+    store.set('sessionAvant', null); journal.ecrire('Reprise après coupure : réglages de la dernière partie remis'); } catch {} }, 12000);
   // Applications en fond (navigateur, Spotify, Discord…) : priorité réduite + mémoire rendue au jeu. Rien n'est fermé ; priorités remises ensuite.
   const REC = ['Medal', 'obs64', 'obs32', 'StreamlabsOBS', 'XSplit.Core'];
   async function fondStart() {
@@ -80,13 +87,15 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   function timerStart() { try { const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', TMR], { windowsHide: true, stdio: 'ignore' }); p.on('error', () => {}); timers.add(p); return p; } catch { return null; } }
   const timers = new Set(); process.on('exit', () => { for (const p of timers) try { p.kill(); } catch {} });
   function timerStop(p) { if (!p) return; try { p.kill(); } catch {} timers.delete(p); }
+  // Reprise après coupure : ce qui a été changé pendant la partie est noté sur disque, pour tout remettre même si le PC s'éteint en plein jeu
+  const sauvSession = (s) => { try { store.set('sessionAvant', { avant: (s.lat && s.lat.avant) || {}, svc: (s.lat && s.lat.svc) || [], power: s.power || null }); } catch {} };
   async function latenceStart(s) {
     s.lat = { avant: {}, svc: [], prio: false };
-    for (const [k, v] of Object.entries(CIBLE_LAT)) { const a = await R.lire(k); if (a !== v) { s.lat.avant[k] = a; await R.appliquer(k, v, 'latence'); } }
-    if (s.power === null) { const a = await R.lire('power'); const cib = (MC.v && MC.v.portable) ? 'perf' : 'ultime'; if (a !== 'ultime' && a !== cib) { s.power = a; await R.appliquer('power', cib, 'latence'); } }
+    for (const [k, v] of Object.entries(CIBLE_LAT)) { const a = await R.lire(k); if (a !== v) { s.lat.avant[k] = a; sauvSession(s); await R.appliquer(k, v, 'latence'); } }
+    if (s.power === null) { const a = await R.lire('power'); const cib = (MC.v && MC.v.portable) ? 'perf' : 'ultime'; if (a !== 'ultime' && a !== cib) { s.power = a; sauvSession(s); await R.appliquer('power', cib, 'latence'); } }
     await sysStart(s);
     await ps('ipconfig /flushdns');
-    for (const n of SVC) { const r = await ps(`(Get-Service -Name '${n}' -EA SilentlyContinue).Status`); if (r.out === 'Running') { await ps(`Stop-Service -Name '${n}' -Force -EA SilentlyContinue`); s.lat.svc.push(n); } }
+    for (const n of SVC) { const r = await ps(`(Get-Service -Name '${n}' -EA SilentlyContinue).Status`); if (r.out === 'Running') { s.lat.svc.push(n); sauvSession(s); await ps(`Stop-Service -Name '${n}' -Force -EA SilentlyContinue`); } }
     try { os.setPriority(process.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); s.lat.prio = true; } catch {}
   }
   async function latenceStop(s) {
@@ -95,6 +104,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     for (const n of s.lat.svc) await ps(`Start-Service -Name '${n}' -EA SilentlyContinue`);
     await sysStop(s);
     if (s.lat.prio) { try { os.setPriority(process.pid, os.constants.priority.PRIORITY_NORMAL); } catch {} }
+    store.set('sessionAvant', null);
   }
   // --- Surveillance des jeux (FPS boost auto + suivi des parties), uniquement si activé par l'utilisateur
   // Analyse de fin de partie : explique d'où viennent les ralentissements (mesures prises pendant le jeu, sur ton PC uniquement)
@@ -118,6 +128,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   setInterval(async () => {
     try {
       if (simu.actif()) return;
+      if (API.proOk && !API.proOk() && !cur) return; // PRO + : sans le rôle Discord, aucune action automatique
       const c = FL(); if (!c.actif && !c.suivi && !c.lat && !c.conc && !c.alerte && !cur) return;
       if (cur && (tickJeu = !tickJeu)) return; // en jeu : une vérification toutes les 10 s au lieu de 5 s
       const names = await tl(), g = GAMES.find(x => names.some(n => GAMES.match(x, n)));
@@ -134,7 +145,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
           await API.priorite(g.nom);
           if (!c.lat) await sysStart(cur);
           cur.fond = await fondStart(); cur.timer = timerStart(); // le boost FPS profite aussi des réglages système (priorité du jeu pour Windows)
-          if (pf.power) { cur.power = await R.lire('power'); await R.appliquer('power', pf.power, 'profil'); }
+          if (pf.power) { cur.power = await R.lire('power'); sauvSession(cur); await R.appliquer('power', pf.power, 'profil'); }
           if (pf.fermer !== false) for (const n of c.ferme) {
             const r = await ps(`$p=Get-Process -Name '${n}' -EA SilentlyContinue|Select-Object -First 1;if($p){$p.Path;Stop-Process -Name '${n}' -Force -EA SilentlyContinue}`);
             const path = (r.out.split('\n')[0] || '').trim(); if (/\.exe$/i.test(path)) cur.fermes.push(path);
@@ -153,7 +164,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
         store.set('partieCours', null);
         if (c.suivi) { const p = store.get('parties') || []; p.push({ jeu: s.jeu, debut: s.debut, fin: Date.now() }); store.set('parties', p.slice(-200)); }
         for (const p of s.fermes) await ps(`Start-Process '${esc(p)}'`);
-        if (['eco', 'equilibre', 'perf', 'ultime'].includes(s.power)) await R.appliquer('power', s.power, 'profil');
+        if (['eco', 'equilibre', 'perf', 'ultime'].includes(s.power)) await R.appliquer('power', s.power, 'profil'); store.set('sessionAvant', null);
       }
     } catch {}
   }, 5000);
@@ -173,9 +184,12 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     async modePartie(nom) {
       if (simu.actif()) { simu.note('mode partie ' + nom); return true; }
       const gj = GAMES.find(g => g.nom === nom), l = LAUNCH[nom] || (gj && gj.exe ? { exe: gj.exe } : gj && gj.id ? { uri: 'steam://rungameid/' + gj.id } : null); if (!gj || !l || (l.exe && !fs.existsSync(l.exe))) return false;
+      if (nom === 'FiveM') { try { await API.fivemAdminOff(); } catch {} } // optimisation FiveM : plus de lancement en mode administrateur (FiveM seulement)
       await API.optimiser();
       for (const n of FL().ferme) await ps(`Stop-Process -Name '${n}' -Force -EA SilentlyContinue`);
-      if (l.exe) spawn(l.exe, l.args || [], { detached: true, stdio: 'ignore' }).unref(); else shell.openExternal(l.uri);
+      if (l.exe) { // FiveM sans administrateur : on le lance via l'Explorateur de Windows pour qu'il ne reçoive pas les droits admin de VB OPTI
+        if (nom === 'FiveM' && store.get('fivemSansAdmin')) spawn('explorer.exe', [l.exe], { detached: true, stdio: 'ignore' }).unref(); else spawn(l.exe, l.args || [], { detached: true, stdio: 'ignore' }).unref(); }
+      else shell.openExternal(l.uri);
       return true;
     },
     async exporterDiag() {
@@ -202,7 +216,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     async finJeu() { // appelé à la fermeture de VB OPTI : on remet tout en place
       if (!cur) return; const s = cur; cur = null; await latenceStop(s); if (s.conc) await API.concStop();
       for (const p of s.fermes) await ps(`Start-Process '${esc(p)}'`);
-      if (['eco', 'equilibre', 'perf', 'ultime'].includes(s.power)) await R.appliquer('power', s.power, 'profil');
+      if (['eco', 'equilibre', 'perf', 'ultime'].includes(s.power)) await R.appliquer('power', s.power, 'profil'); store.set('sessionAvant', null);
     },
     async materiel() { // LECTURE SEULE : aucune écriture dans le BIOS. Lectures en parallèle + cache 60 s (plus rapide)
       if (MAT.v && Date.now() - MAT.t < 60000) return MAT.v;

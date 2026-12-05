@@ -29,7 +29,30 @@ module.exports = ({ ps, store, API }) => {
   };
   const ventAvant = API.ventilateurs;
 
-  return {
+  // ---------- FiveM : lancement sans mode administrateur (FiveM uniquement) ----------
+  // Windows garde ce choix dans « AppCompatFlags\Layers » (case « Exécuter en tant qu'administrateur » des propriétés). On retire UNIQUEMENT cette case,
+  // et seulement pour les programmes situés dans un dossier FiveM. Les autres applications et les réglages généraux de Windows ne sont pas touchés.
+  const FIVEM_SCAN = "$o=@();foreach($h in 'HKCU:','HKLM:'){$k=$h+'\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers';if(Test-Path $k){$p=Get-ItemProperty $k;foreach($n in $p.PSObject.Properties.Name){if($n -match '\\\\FiveM[^\\\\]*\\\\' -and $n -match '\\.exe$' -and ([string]$p.$n) -match 'RUNASADMIN'){$o+=[pscustomobject]@{h=$h;n=$n;v=[string]$p.$n}}}}};ConvertTo-Json -InputObject @($o) -Compress";
+  const fivemLire = async () => { const r = await ps(FIVEM_SCAN); try { const v = JSON.parse(r.out || '[]'); return Array.isArray(v) ? v : [v]; } catch { return []; } };
+  const lk = (h) => h + '\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers';
+  const FIVEM = {
+    async fivemAdminEtat() { const l = await fivemLire(); return { admin: l.length > 0, n: l.length, sans: !!store.get('fivemSansAdmin') }; },
+    async fivemAdminOff() {
+      const l = await fivemLire(); store.set('fivemSansAdmin', true);
+      if (!l.length) return true;
+      const sv = store.get('fivemAdmin') || []; for (const x of l) if (!sv.some(y => y.h === x.h && y.n === x.n)) sv.push(x); store.set('fivemAdmin', sv);
+      for (const x of l) { const nv = x.v.replace(/\s*RUNASADMIN/ig, '').trim(), esc = x.n.replace(/'/g, "''");
+        await ps(nv === '' || nv === '~' ? `Remove-ItemProperty -Path '${lk(x.h)}' -Name '${esc}' -EA SilentlyContinue` : `Set-ItemProperty -Path '${lk(x.h)}' -Name '${esc}' -Value '${nv.replace(/'/g, "''")}'`); }
+      const ok = (await fivemLire()).length === 0;
+      if (ok) { push('FiveM : lancement en administrateur désactivé', { fn: 'fivemAdminRestaurer', arg: null }); journal.ecrire('FiveM : mode administrateur désactivé (' + l.length + ' programme(s))'); }
+      return ok;
+    },
+    async fivemAdminRestaurer() { // remet la case comme avant (annulation)
+      for (const x of store.get('fivemAdmin') || []) { const esc = x.n.replace(/'/g, "''"); await ps(`New-Item -Path '${lk(x.h)}' -Force|Out-Null;Set-ItemProperty -Path '${lk(x.h)}' -Name '${esc}' -Value '${x.v.replace(/'/g, "''")}'`); }
+      store.set('fivemAdmin', []); store.set('fivemSansAdmin', false); return true;
+    },
+  };
+  return { ...FIVEM,
     async ventEtat() { return { lib: !!lhmDll() }; },
     async ventilateurs() {
       const c = await lireCapteurs();

@@ -6,13 +6,13 @@ let NAVID = 0;
 const LECT = new Set(['grInfo', 'grPlan', 'majInfo', 'etat', 'jeux', 'jeuxInfo', 'scan', 'scanEtape', 'scanEtapes', 'diagnostic', 'sante', 'materiel', 'programmes', 'processus', 'boite', 'demarrageListe', 'dnsEtat', 'dnsBench', 'disqueTaille', 'disqueDossiers', 'dlListe', 'parties', 'freezes', 'fpsGet', 'ovGet', 'inputlag', 'infos', 'ventilateurs', 'ventEtat', 'suiviEtat', 'analyses']);
 // Pages instantanées : pour les lectures qui changent rarement, on affiche tout de suite la dernière valeur connue
 // et on relit en arrière-plan ; si Windows donne autre chose, la page se met à jour toute seule. Toute modification vide ce cache.
-const SWR = new Set(['etat', 'jeux', 'jeuxInfo', 'grInfo', 'parties', 'fpsGet', 'ovGet', 'demarrageListe']), CACHE = {}, NOCLEAR = new Set(['piloteEtat', 'disquesEtat', 'vitesseTest', 'machine', 'compte', 'live', 'win', 'ping', 'temps', 'latence', 'prenom', 'jeuxIcones', 'consent', 'init', 'prefsGet', 'autotest', 'jsErreur', 'vbFluidite']); let PAGE = 'dash';
+const SWR = new Set(['etat', 'jeux', 'jeuxInfo', 'grInfo', 'parties', 'fpsGet', 'ovGet', 'demarrageListe']), CACHE = {}, NOCLEAR = new Set(['accesEtat', 'accesConnecter', 'accesDeconnecter', 'accesRafraichir', 'accesInviter', 'verifEtat', 'verifLancer', 'gardeEtat', 'fivemAdminEtat', 'piloteEtat', 'disquesEtat', 'vitesseTest', 'machine', 'compte', 'live', 'win', 'ping', 'temps', 'latence', 'prenom', 'jeuxIcones', 'consent', 'init', 'prefsGet', 'autotest', 'jsErreur', 'vbFluidite']); let PAGE = 'dash';
 const erreur = (titre, detail) => { const d = String(detail || 'Erreur inconnue').replace(/^Error invoking remote method 'api': (Error: )?/, '');
   const pr = modal('⚠ ' + E(titre), `<p>${E(d).replace(/\n/g, '<br>')}</p><p class="mut">Rien n'a été cassé : les réglages déjà appliqués restent annulables dans « Historique ».</p><p><button class="b2" id="ce">📋 Copier l'erreur</button></p>`, 'OK', '');
   setTimeout(() => { const b = document.getElementById('ce'); if (b) b.onclick = () => { try { navigator.clipboard.writeText('VB OPTI ' + titre + ' : ' + d); b.textContent = '✔ Copié'; } catch {} }; }, 0); return pr; };
 const MUET = new Set(['live', 'temps', 'latence', 'ping', 'win', 'jsErreur', 'prenom', 'jeuxIcones', 'consent', 'init', 'prefsGet', 'autotest', 'vbFluidite', 'pmEtat']);
 const api = (n, a) => {
-  if (!LECT.has(n)) { if (!NOCLEAR.has(n)) for (const k in CACHE) delete CACHE[k]; const p = window.vb.api(n, a); return MUET.has(n) ? p : p.catch(e => { try { window.vb.api('jsErreur', 'action ' + n + ' : ' + e); } catch {} erreur('Action impossible (' + n + ')', e && e.message || e); throw e; }); }
+  if (!LECT.has(n)) { if (!NOCLEAR.has(n)) for (const k in CACHE) delete CACHE[k]; const p = window.vb.api(n, a); try { if (window.apresApi) p.then(r => window.apresApi(n, a, r)).catch(() => {}); } catch {} return MUET.has(n) ? p : p.catch(e => { try { window.vb.api('jsErreur', 'action ' + n + ' : ' + e); } catch {} erreur('Action impossible (' + n + ')', e && e.message || e); throw e; }); }
   const g = NAVID, key = n + JSON.stringify(a === undefined ? '' : a), old = CACHE[key];
   const fresh = window.vb.api(n, a).then(r => { CACHE[key] = { r, t: Date.now() }; return r; });
   if (SWR.has(n) && old && Date.now() - old.t < 300000) {
@@ -22,8 +22,9 @@ const api = (n, a) => {
   return fresh.then(r => g === NAVID ? r : new Promise(() => {}));
 };
 const SKEL = '<div class="sk" style="width:35%;height:28px"></div><div class="sk" style="width:60%"></div><div class="sk" style="width:100%;height:120px;border-radius:16px"></div><div class="sk" style="width:100%;height:120px;border-radius:16px"></div>';
-const NAV = [['H', 'ESSENTIEL'], ['dash', 'Tableau de bord'], ['scan', 'Analyse du PC'], ['bios', 'BIOS'], ['jeux', 'Mes jeux'], ['graph', 'Graphismes des jeux'], ['smart', 'Réglages Windows'], ['fps', 'FPS boost'], ['temp', 'Nettoyage'], ['sante', 'Santé du PC'],
-  ['H', 'PLUS'], ['analyse', 'Après la partie'], ['vent', 'Ventilateurs'], ['radeon', 'Pilote graphique'], ['demarrage', 'Démarrage'], ['reseau', 'Réseau'], ['overlay', 'Overlay FPS'], ['freeze', 'Micro-freezes'], ['sauv', 'Sauvegarde et partage'], ['histo', 'Historique'], ['maj', 'Mises à jour'], ['infos', 'Paramètres']];
+const NAV = [['H', 'ESSENTIEL'], ['dash', 'Tableau de bord'], ['scan', 'Analyse du PC'], ['bios', 'BIOS'], ['jeux', 'Mes jeux'], ['graph', 'Graphismes des jeux'], ['smart', 'Réglages Windows'], ['temp', 'Nettoyage'], ['sante', 'Santé du PC'],
+  ['H', 'PRO +'], ['fps', 'FPS boost'], ['analyse', 'Après la partie'], ['vent', 'Ventilateurs'], ['radeon', 'Pilote graphique'], ['demarrage', 'Démarrage'], ['reseau', 'Réseau'], ['overlay', 'Overlay FPS'], ['freeze', 'Micro-freezes'],
+  ['H', 'SYSTÈME'], ['sauv', 'Sauvegarde et partage'], ['histo', 'Historique'], ['maj', 'Mises à jour'], ['infos', 'Paramètres']];
 const OPT = {
   power: { t: "Plan d'alimentation", o: [['eco', "Économie d'énergie"], ['equilibre', 'Équilibré'], ['perf', 'Performances élevées'], ['ultime', 'Performances ultimes']] },
   gamemode: { t: 'Mode Jeu Windows', o: [['on', 'Activé'], ['off', 'Désactivé']] },
@@ -139,7 +140,7 @@ const P = {
   },
   conf() {
     $('#page').innerHTML = `<div class="card"><h2>Confidentialité</h2><p><b>Données lues :</b> CPU/GPU/RAM, infos du BIOS (lecture seule), réglages Windows (plan d'alimentation, Mode Jeu, Game DVR, effets visuels), taille des dossiers temporaires, liste des jeux installés.</p>
-    <p><b>Stockage :</b> un seul fichier local (AppData de VB OPTI) : consentement, prénom, historique des modifications. Aucune donnée n'est envoyée ; l'app ne se connecte à Internet que si tu lances toi-même un téléchargement, un ping, une comparaison de DNS, un test de vitesse Internet (Cloudflare et sites de jeux), une vérification de mise à jour (aussi au démarrage, désactivable dans « Mises à jour »), l'installation du compteur FPS (PresentMon) ou un lien VirusTotal (seule l'empreinte du fichier est envoyée, via ton navigateur).</p><button class="b2" id="ef">Tout effacer</button></div>`;
+    <p><b>Stockage :</b> un seul fichier local (AppData de VB OPTI) : consentement, prénom, historique des modifications. Aucune donnée n'est envoyée ; l'app ne se connecte à Internet que si tu lances toi-même un téléchargement, un ping, une comparaison de DNS, un test de vitesse Internet (Cloudflare et sites de jeux), la connexion Discord de PRO + (seulement quand tu cliques : lecture de ton pseudo et de tes rôles sur le serveur), une vérification de mise à jour (aussi au démarrage, désactivable dans « Mises à jour »), l'installation du compteur FPS (PresentMon) ou un lien VirusTotal (seule l'empreinte du fichier est envoyée, via ton navigateur).</p><button class="b2" id="ef">Tout effacer</button></div>`;
     $('#ef').onclick = async () => { if (await modal('Tout effacer', '<p>Supprime consentement, prénom et historique. L\'app redémarre.</p>')) api('effacer'); };
   },
   async infos() { const i = await api('infos'); $('#page').innerHTML = `<div class="card"><h2>Infos PC</h2><ul><li>Processeur : ${i.cpu} (${i.coeurs})</li><li>Carte graphique : ${i.gpu}</li><li>Mémoire : ${i.ram}</li><li>Système : ${i.os}</li></ul></div>`; },
@@ -149,7 +150,7 @@ window.addEventListener('error', e => { try { window.vb.api('jsErreur', 'erreur 
 (async () => {
   try { window.vb.onMaj && window.vb.onMaj(async m => { // une nouvelle version existe : une seule question, puis tout est automatique
     if (!await modal('Nouvelle version ' + E(m.v), '<p>Une mise à jour de VB OPTI est disponible. VB OPTI la télécharge, l\'installe et se relance tout seul. Tes réglages sont gardés.</p>' + (m.notes ? '<p class="mut">' + E(m.notes).slice(0, 300).replace(/\n/g, '<br>') + '</p>' : ''), 'Mettre à jour', 'Plus tard')) return;
-    const r = await window.majLance(m.setup); if (!r.ok) erreur('Mise à jour impossible', r.t); }); } catch {}
+    const r = await window.majLance(); if (!r.ok) erreur('Mise à jour impossible', r.t); }); } catch {}
   try { window.vb.onJeu && window.vb.onJeu(on => document.documentElement.classList.toggle('enjeu', !!on)); } catch {}
   setTimeout(async () => { try { const b = await window.vb.api('majBilan'); if (!b) return; const n = (typeof NOUV !== 'undefined' && NOUV.find(x => x[0] === b.v)) || null;
     if (b.type === 'ok') modal('Mise à jour réussie ✔', '<p>VB OPTI est maintenant en version <b>' + E(b.v) + '</b>' + (b.de ? ' (avant : ' + E(b.de) + ')' : '') + '. Tes réglages sont gardés.</p>' + (n ? '<p><b>Nouveautés :</b></p><ul>' + n[1].map(x => '<li>' + E(x) + '</li>').join('') + '</ul>' : ''), 'Super', '');

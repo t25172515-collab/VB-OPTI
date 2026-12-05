@@ -9,7 +9,7 @@ exports.set = (k, v) => {
   const d = lire(); d[k] = v; fs.mkdirSync(path.dirname(f()), { recursive: true });
   const t = f() + '.tmp', fd = fs.openSync(t, 'w');
   try { fs.writeSync(fd, JSON.stringify(d, null, 1)); try { fs.fsyncSync(fd); } catch {} } finally { fs.closeSync(fd); }
-  try { JSON.parse(fs.readFileSync(f(), 'utf8')); fs.copyFileSync(f(), f() + '.bak'); } catch {}
-  fs.renameSync(t, f());
+  fs.renameSync(t, f()); // remplacement instantané : le fichier est toujours soit l'ancien, soit le nouveau, jamais à moitié écrit
+  try { fs.copyFileSync(f(), f() + '.bak'); } catch {} // copie de secours = dernière version valide
 };
 exports.tout = () => { for (const x of [f(), f() + '.bak', f() + '.tmp']) { try { fs.unlinkSync(x); } catch {} } };

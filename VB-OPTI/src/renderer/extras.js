@@ -314,7 +314,7 @@ P.jeux = async () => {
     modal('Réparation de ' + n, (r.faits.length ? '<p><b>Fait :</b></p><ul>' + r.faits.map(x => '<li>' + E(x) + '</li>').join('') + '</ul>' : '') + (r.conseils.length ? '<p><b>À savoir :</b></p><ul>' + r.conseils.map(x => '<li>' + E(x) + '</li>').join('') + '</ul>' : ''), 'OK', ''); });
   document.querySelectorAll('#page [data-r]').forEach(a => a.onclick = async () => { if (await modal('Retirer ' + a.dataset.r, '<p>Le jeu n\'est plus suivi par VB OPTI. Rien n\'est supprimé sur ton PC.</p>', 'Retirer')) { await api('jeuRetirer', a.dataset.r); ICO = null; go('jeux'); } });
   document.querySelectorAll('#page [data-l]').forEach(b => b.onclick = async () => {
-    const n = b.dataset.l, ok = await modal('Lancer ' + n + ' en mode optimisé', '<p>VB OPTI applique tes réglages de performance, puis lance le jeu. Tout est remis à la fermeture. Réversible via « Historique ».</p>', 'Lancer');
+    const n = b.dataset.l, ok = await modal('Lancer ' + n + ' en mode optimisé', '<p>VB OPTI applique tes réglages de performance, puis lance le jeu. Tout est remis à la fermeture. Réversible via « Historique ».</p>' + (n === 'FiveM' ? '<p><b>FiveM seulement :</b> il sera lancé <b>sans mode administrateur</b> (les autres applications ne changent pas).</p>' : ''), 'Lancer');
     if (!ok) return; const r = await api('modePartie', n); modal('Mode partie', `<p>${r ? 'Jeu lancé. Bonne partie !' : 'Lancement impossible (jeu introuvable).'}</p>`, 'OK', ''); });
   document.querySelectorAll('#page [data-b]').forEach(b => b.onclick = () => { JG = b.dataset.b; go('fps'); });
 };

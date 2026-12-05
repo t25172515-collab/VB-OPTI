@@ -5,6 +5,7 @@ const fs = require('fs'), path = require('path'), os = require('os');
 const { exec } = require('child_process');
 const simu = require('./simu'), journal = require('./journal');
 
+let SETUP = null; // lien de l'installeur de la dernière version : gardé ici, jamais envoyé à l'interface
 const DEPOT = 't25172515-collab/VB-OPTI'; // dépôt GitHub des mises à jour (fixe : les utilisateurs n'ont rien à régler)
 let TC = { t: 0, v: null };
 module.exports = ({ ps, si, store, API, GAMES }) => {
@@ -107,7 +108,7 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
     alerteSon: () => { try { shell.beep(); } catch {} },
 
     // ---------- 4) Mises à jour (uniquement quand tu cliques) ----------
-    majInfo: () => ({ version: app.getVersion(), depot: DEPOT }),
+    majInfo: () => ({ version: app.getVersion() }), // aucun lien n'est envoyé à l'interface
     majDepot: () => true,
     async majVerif() {
       const d = DEPOT;
@@ -116,11 +117,11 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
         if (r.status === 404) return { err: 'aucune' }; if (!r.ok) return { err: 'http' + r.status };
         const j = await r.json(), v = String(j.tag_name || '').replace(/^v/i, ''), a = app.getVersion().split('.').map(Number), b = v.split('.').map(Number);
         let neuf = false; for (let i = 0; i < 3; i++) { if ((b[i] || 0) > (a[i] || 0)) { neuf = true; break; } if ((b[i] || 0) < (a[i] || 0)) break; }
-        const as = (j.assets || []).find(x => /setup.*\.exe$/i.test(x.name) && /^https:\/\/github\.com\//.test(x.browser_download_url || '')); return { v, neuf, notes: String(j.body || '').slice(0, 1500), url: j.html_url, setup: as ? as.browser_download_url : null, taille: as ? as.size : 0 };
+        const as = (j.assets || []).find(x => /setup.*\.exe$/i.test(x.name) && /^https:\/\/github\.com\//.test(x.browser_download_url || '')); SETUP = as ? as.browser_download_url : null; return { v, neuf, notes: String(j.body || '').slice(0, 1500), pret: !!SETUP, taille: as ? as.size : 0 };
       } catch { return { err: 'reseau' }; }
     },
-    async majInstaller(u) {
-      if (u && typeof u === 'object') u = u.u; // un clic = tout est automatique : téléchargement, installation sans questions, puis l'appli se rouvre toute seule
+    async majInstaller() { // un clic = tout est automatique : téléchargement, installation sans questions, puis l'appli se rouvre toute seule. Le lien reste dans l'application (jamais affiché).
+      if (!SETUP) await M.majVerif(); const u = SETUP;
       if (typeof u !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/download\/.+\.exe$/i.test(u)) return { ok: false, t: 'Lien de mise à jour invalide.' };
       let buf = null;
       for (let essai = 0; essai < 2 && !buf; essai++) { // un deuxième essai si la connexion a coupé
@@ -150,7 +151,6 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
     },
     majAutoGet: () => (store.get('prefs') || {}).majAuto !== false, // activé par défaut ; une case permet de le couper
     majAutoSet(v) { store.set('prefs', { ...(store.get('prefs') || {}), majAuto: !!v }); return true; },
-    majOuvrir(u) { if (typeof u === 'string' && /^https:\/\/github\.com\//.test(u)) { shell.openExternal(u); return true; } return false; },
 
     // ---------- 6) Rapport à copier ----------
     async rapport() {

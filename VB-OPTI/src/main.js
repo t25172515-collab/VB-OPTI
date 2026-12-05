@@ -78,6 +78,7 @@ async function ovTick() {
   if (ovBusy) return; ovBusy = true;
   try {
     const c = ovCfg();
+    if (!API.proOk()) { if (ov && !ov.isDestroyed()) ov.hide(); pmStop(); return; }
     if (!c.actif || !Object.values(c.champs).some(Boolean)) { if (ov && !ov.isDestroyed()) ov.hide(); pmStop(); return; }
     const jeu = await jeuEnCours();
     if (c.auto && !jeu) { if (ov && !ov.isDestroyed()) ov.hide(); pmStop(); return; }
@@ -402,6 +403,9 @@ const API = {
 Object.assign(API, require('./modules/jeux2')({ ps, si, store, API, GAMES }));
 Object.assign(API, require('./modules/extras')({ ps, si, store, R, GAMES, API, shell, dialog, getWin: () => win, notify: (t, b) => { if ((store.get('prefs') || {}).notif !== false) new Notification({ title: t, body: b, icon: ICONE_NOTIF, silent: false }).show(); } }));
 Object.assign(API, require('./modules/outils')({ ps, store, API }));
+Object.assign(API, require('./modules/acces')({ store, journal, getWin: () => win, API }));
+// PRO + : sans accès (rôle Discord), FPS Boost, Sans délai, etc. ne peuvent pas être activés (contrôle fait ici, pas seulement dans l'interface)
+{ const f0 = API.fpsSet; API.fpsSet = (p) => { p = { ...(p || {}) }; let refuse = null; if (!API.proOk()) for (const k of ['actif', 'suivi', 'freeze', 'lat', 'conc', 'alerte', 'stream']) if (p[k] === true) { delete p[k]; refuse = 'pro'; } const r = f0(p); return refuse ? { refuse } : r; }; }
 Object.assign(API, require('./modules/extras2')({ ps, store, API, GAMES, N, journal, notify: (t, b) => { if ((store.get('prefs') || {}).notif !== false) new Notification({ title: t, body: b, icon: ICONE_NOTIF }).show(); } }));
 setTimeout(demCount, 5000);
 // Filets de sécurité : une erreur imprévue est notée dans le journal, l'appli ne se ferme pas
@@ -425,20 +429,35 @@ setTimeout(nettoAuto, 180000); setInterval(nettoAuto, 6 * 3600 * 1000);
 const DELIB = ['manuel', '1clic', 'reapply', 'import'], NOMS = { power: "Plan d'alimentation", gamemode: 'Mode Jeu', dvr: 'Game DVR', ptherm: 'Économie d\'énergie des applis', prio: 'Priorité des programmes', timer: 'Minuteur système', souris: 'Souris', nagle: 'Réseau', cpumin: 'Processeur', hags: 'Carte graphique (HAGS)', transp: 'Transparence', visual: 'Effets visuels' };
 const voulu = () => { const o = {}; for (const x of (store.get('hist') || [])) { if (DELIB.includes(x.src)) o[x.k] = x.apres; else if (x.src === 'defauts') delete o[x.k]; } return o; };
 let gardeOcc = false;
-const garde = async () => { if (gardeOcc) return; gardeOcc = true; try {
-  const p = API.prefsGet(); if (p.garde === false || p.simu || simu.actif() || global.VB_JEU) return;
-  const v = voulu(), ks = Object.keys(v).filter(k => v[k] !== 'perso'); if (!ks.length) return;
-  const e = await R.etat(true), rev = []; for (const k of ks) if (e[k] !== undefined && e[k] !== v[k] && !global.VB_JEU) { if (await R.appliquer(k, v[k], 'garde')) rev.push(NOMS[k] || k); }
+const garde = async () => { if (gardeOcc) return []; gardeOcc = true; const rev = []; try {
+  const p = API.prefsGet(); if (p.garde === false || p.simu || simu.actif() || global.VB_JEU) return rev;
+  if (store.get('fivemSansAdmin')) { try { const f = await API.fivemAdminEtat(); if (f.admin && await API.fivemAdminOff()) rev.push('FiveM sans administrateur'); } catch {} }
+  const v = voulu(), ks = Object.keys(v).filter(k => v[k] !== 'perso'); if (!ks.length) { if (rev.length) journal.ecrire('Gardien : ' + rev.join(', ')); return rev; }
+  const e = await R.etat(true); for (const k of ks) if (e[k] !== undefined && e[k] !== v[k] && !global.VB_JEU) { if (await R.appliquer(k, v[k], 'garde')) rev.push(NOMS[k] || k); }
   if (rev.length) { journal.ecrire('Gardien : réglage(s) remis : ' + rev.join(', ')); if (p.notif !== false) new Notification({ title: 'Réglages remis', body: 'Windows avait changé : ' + rev.join(', ') + '. VB OPTI les a remis comme tu les voulais.', icon: ICONE_NOTIF }).show(); }
-} catch (e) { journal.ecrire('Gardien : ' + e); } finally { gardeOcc = false; } };
+} catch (e) { journal.ecrire('Gardien : ' + e); } finally { gardeOcc = false; } return rev; };
 API.gardeEtat = () => ({ garde: API.prefsGet().garde !== false, autostart: !!API.prefsGet().autostart, n: Object.keys(voulu()).length });
-setTimeout(garde, 25000); setInterval(garde, 30 * 60 * 1000);
+// Au démarrage : on restaure et on VÉRIFIE que tout est bien actif (réglages Windows gardés, FPS boost / No Delay, tâche « lancer avec Windows »), puis on garde le résultat
+const verifDemarrage = async () => { try {
+  const rev = await garde(), p = API.prefsGet(), v = voulu(), ks = Object.keys(v).filter(k => v[k] !== 'perso');
+  let actifs = 0; try { const e = await R.etat(true); actifs = ks.filter(k => e[k] === v[k]).length; } catch {}
+  let tache = false; if (app.isPackaged) { tache = await new Promise(r => execFile('schtasks', ['/Query', '/TN', 'VB OPTI'], { windowsHide: true }, e => r(!e)));
+    if (p.autostart && !tache) { const r = await API.prefsSet({ autostart: true }); tache = !(r && r.err); journal.ecrire('Démarrage avec Windows : tâche recréée'); } }
+  const f = API.fpsGet(), res = { t: Date.now(), voulus: ks.length, actifs, remis: rev.length, tache, autostart: !!p.autostart, boost: !!f.actif, sansDelai: !!f.lat, fivem: !!store.get('fivemSansAdmin') };
+  store.set('verifDem', res); journal.ecrire('Vérification au démarrage : ' + actifs + '/' + ks.length + ' réglages actifs, ' + rev.length + ' remis, FPS boost ' + (f.actif ? 'activé' : 'désactivé') + ', sans délai ' + (f.lat ? 'activé' : 'désactivé') + ', lancement avec Windows ' + (tache ? 'actif' : 'inactif'));
+} catch (e) { journal.ecrire('Vérification au démarrage : ' + e); } };
+API.verifEtat = () => store.get('verifDem') || null;
+API.verifLancer = async () => { await verifDemarrage(); return store.get('verifDem'); };
+setTimeout(verifDemarrage, 20000); setInterval(garde, 30 * 60 * 1000);
 app.whenReady().then(() => {
   if (process.argv.includes('--restaurer-tout')) { // lancé par le désinstallateur, seulement si tu as répondu Oui
     setTimeout(() => app.exit(0), 90000); (async () => { try { await API.toutRemettre(); } catch {} app.exit(0); })(); return;
   }
-  win = new BrowserWindow({ width: 1280, height: 800, minWidth: 1000, minHeight: 650, frame: false, show: false, backgroundColor: '#000000',
+  win = new BrowserWindow({ width: 1280, height: 800, minWidth: 1000, minHeight: 650, frame: false, show: false, backgroundColor: '#000000', fullscreenable: false,
     icon: path.join(__dirname, '../build/icon.ico'), webPreferences: { backgroundThrottling: false,  preload: path.join(__dirname, 'preload.js'), contextIsolation: true } });
+  Menu.setApplicationMenu(null); win.setMenuBarVisibility(false); // plus de menu caché : F11 (plein écran) et les raccourcis d'Electron n'existent plus
+  win.on('enter-full-screen', () => win.setFullScreen(false));
+  win.webContents.on('before-input-event', (e, i) => { if (i.type === 'keyDown' && i.key === 'F11') e.preventDefault(); });
   win.once('ready-to-show', () => { if (!process.argv.includes('--cache')) win.show(); }); // lancé avec Windows : démarre discrètement dans la barre des tâches
   win.loadFile(path.join(__dirname, 'renderer/index.html'));
   R.etatComplet(true).catch(() => {}); specs().catch(() => {}); // préchauffage : le tableau de bord s'ouvre instantanément
@@ -447,7 +466,7 @@ app.whenReady().then(() => {
   tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Ouvrir VB OPTI', click: () => win.show() }, { label: 'Quitter', click: () => { quitting = true; app.quit(); } }]));
   tray.on('click', () => win.show());
   appliquerRaccourci(API.prefsGet());
-  setTimeout(async () => { try { const p = store.get('prefs') || {}; if (p.majAuto === false || global.VB_JEU) return; const r = await API.majVerif(); if (r && r.neuf && r.setup && win && !win.isDestroyed()) win.webContents.send('maj', { v: r.v, setup: r.setup, taille: r.taille, notes: r.notes }); } catch {} }, 25000);
+  setTimeout(async () => { try { const p = store.get('prefs') || {}; if (p.majAuto === false || global.VB_JEU) return; const r = await API.majVerif(); if (r && r.neuf && r.pret && win && !win.isDestroyed()) win.webContents.send('maj', { v: r.v, taille: r.taille, notes: r.notes }); } catch {} }, 25000);
   setInterval(ovTick, 1500); ovAppliquer(ovCfg(), false);
   // Préchauffage : on lit les réglages et les icônes pendant que la fenêtre s'ouvre, pour que le tableau de bord soit prêt tout de suite
   R.etatComplet(true).catch(() => {}); try { bibli(); } catch {} if (API.biosCache) API.biosCache(); adapte(); setTimeout(() => API.jeuxIcones().catch(() => {}), 6000); // les icônes (recherche dans les dossiers de jeux) après l'ouverture, pas pendant

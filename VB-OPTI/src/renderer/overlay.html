@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:transparent;overflow:hidden}
+#b{box-sizing:border-box;width:190px;padding:7px 10px;font:700 13px Consolas,'Segoe UI',monospace;color:#fff;background:rgba(10,10,12,var(--o,.8));border:1px solid rgba(255,255,255,.28);border-radius:10px;text-shadow:-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000,0 0 6px #000;box-shadow:0 0 0 1px rgba(0,0,0,.6),0 4px 14px rgba(0,0,0,.5)}
+.r{display:flex;justify-content:space-between;height:22px;align-items:center}.k{color:#d5dbe1}.g{color:#5cf08f}.o{color:#ffa552}.x{color:#ff7a7a}
+.nu{border-color:transparent!important;box-shadow:none!important}
+</style></head><body><div id="b"></div><script>
+const col = (v, bon, moy, inv) => v == null ? '' : (inv ? (v <= bon ? 'g' : v <= moy ? 'o' : 'x') : (v >= bon ? 'g' : v >= moy ? 'o' : 'x'));
+window.vbo.on(d => {
+  document.getElementById('b').style.setProperty('--o', d.op); document.getElementById('b').classList.toggle('nu', Number(d.op) === 0);
+  const R = (k, v, c) => `<div class="r"><span class="k">${k}</span><span class="${c || ''}">${v}</span></div>`, c = d.champs;
+  document.getElementById('b').innerHTML =
+    (c.fps ? R('FPS', d.fps == null ? '—' : d.fps, col(d.fps, 60, 30)) : '') + (c.cpu ? R('CPU', d.cpu + ' %', col(d.cpu, 70, 90, true)) : '') +
+    (c.gpu ? R('GPU', d.gpu == null ? 'n/d' : d.gpu + ' %') : '') + (c.ram ? R('RAM', d.ram + ' %', col(d.ram, 70, 90, true)) : '') +
+    (c.ping ? R('PING', d.ping == null ? '—' : d.ping + ' ms', col(d.ping, 50, 100, true)) : '') + (c.heure ? R('HEURE', d.t) : '');
+});
+</script></body></html>

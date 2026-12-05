@@ -1,0 +1,360 @@
+// Processus principal : fenêtre + API locale (aucune donnée n'est envoyée sur Internet)
+const { app, BrowserWindow, ipcMain, globalShortcut, Tray, Menu, Notification, clipboard, nativeImage, shell, dialog, screen } = require('electron');
+const { execFile, spawn, exec } = require('child_process');
+const path = require('path'), fs = require('fs'), os = require('os');
+const si = require('systeminformation');
+const { ps } = require('./modules/powershell');
+const R = require('./modules/reglages');
+const N = require('./modules/nettoyage');
+const store = require('./modules/stockage');
+const simu = require('./modules/simu');
+const journal = require('./modules/journal');
+process.on('uncaughtException', e => journal.ecrire('Exception : ' + (e.stack || e)));
+process.on('unhandledRejection', e => journal.ecrire('Promesse rejetée : ' + ((e && e.stack) || e)));
+try { app.setAppUserModelId('com.vbopti.app'); } catch {}
+const ICONE_NOTIF = nativeImage.createFromPath(path.join(__dirname, '../build/icon.png'));
+const THEMES = ['#4fd99a', '#ffffff', '#d4d4d4', '#9a9a9a', '#6ea8ff', '#b388ff', '#3ddc84', '#ff8a5c', '#ff5c8a'];
+// Fluidité : rendu GPU, et (option) déblocage de la limite d'images pour les écrans 120/144 Hz. À régler AVANT le démarrage de la fenêtre.
+try { app.commandLine.appendSwitch('js-flags', '--expose-gc'); app.commandLine.appendSwitch('enable-gpu-rasterization'); app.commandLine.appendSwitch('ignore-gpu-blocklist'); app.commandLine.appendSwitch('enable-zero-copy');
+  if ((store.get('prefs') || {}).fluide) { app.commandLine.appendSwitch('disable-frame-rate-limit'); app.commandLine.appendSwitch('disable-gpu-vsync'); } } catch {}
+const PERM = { power: ['eco', 'equilibre', 'perf', 'ultime'], gamemode: ['on', 'off'], dvr: ['on', 'off'], visual: ['apparence', 'perf', 'perso', 'auto'], souris: ['pose', 'absent'], ptherm: ['on', 'off'], prio: ['jeu', 'defaut'], transp: ['on', 'off'], timer: ['on', 'off'], nagle: ['pose', 'absent'], cpumin: ['max', 'defaut'], hags: ['on', 'off', 'auto'] };
+const appliquerRaccourci = (c) => { globalShortcut.unregisterAll(); if (c.raccourci) globalShortcut.register('CommandOrControl+Alt+O', () => { const o = ovCfg(); o.actif = !o.actif; store.set('ov', o); ovAppliquer(o, false); }); if (c.raccourci) globalShortcut.register('CommandOrControl+Alt+V', () => { if (win.isVisible() && win.isFocused()) win.hide(); else { win.show(); win.focus(); } }); };
+let attente = 0; // téléchargements lancés par l'utilisateur et pas encore pris en charge
+const DLDIR = () => path.join(app.getPath('downloads'), 'VB OPTI Downloads');
+const urlOk = (u) => { try { const x = new URL(u); return ['http:', 'https:'].includes(x.protocol) ? x.href : null; } catch { return null; } };
+// ---------- Overlay (fenêtre transparente au-dessus du jeu : rien n'est injecté dans le jeu) ----------
+const OV_DEF = { actif: false, auto: true, pos: 'hg', opacite: 0.8, hote: '1.1.1.1', champs: { fps: true, cpu: true, gpu: true, ram: true, ping: true, heure: false } };
+const ovCfg = () => { const s = store.get('ov') || {}; return { ...OV_DEF, ...s, champs: { ...OV_DEF.champs, ...(s.champs || {}) } }; };
+let compteC = null, pmInfo = '', ov = null, ovBusy = false, gpuV = null, gpuT = 0, pingV = null, pingT = 0, pm = null, pmFps = null, pmAt = 0, pmProc = null;
+const GPU_CMD = "$c=(Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage' -EA SilentlyContinue).CounterSamples;if($c){[int][math]::Min(100,($c|Measure-Object CookedValue -Sum).Sum)}";
+const pmExe = () => { const d = path.join(app.getPath('userData'), 'PresentMon'); try { const f = fs.readdirSync(d).find(x => /^presentmon.*\.exe$/i.test(x)); return f ? path.join(d, f) : null; } catch { return null; } };
+function pmStop() { if (pm) { try { pm.kill(); } catch {} } pm = null; pmProc = null; pmFps = null; }
+function pmStart(proc, procs) { // FPS via PresentMon (outil externe optionnel, lecture des événements Windows, sans toucher au jeu)
+  if (pm && pmProc === proc) return; pmStop(); const exe = pmExe(); if (!exe) { pmInfo = 'PresentMon introuvable dans son dossier.'; return; } pmProc = proc;
+  const noms = [...new Set(procs && procs.length ? procs : [proc])].slice(0, 4), bas = noms.map(n => n.toLowerCase()), t0 = Date.now(), cle = Symbol();
+  pmInfo = 'Lancé sur ' + noms.join(', ') + ' : en attente des images…';
+  // mode : 'f2' (filtré, options --), 'f1' (filtré, options -), 'tous' (sans filtre : on garde le jeu reconnu ou l'appli la plus fluide)
+  const lancer = (mode) => {
+    const nb = mode !== 'f1' ? '--' : '-', args = mode === 'tous' ? [nb + 'output_stdout', nb + 'stop_existing_session'] : [...noms.flatMap(n => [nb + 'process_name', n]), nb + 'output_stdout', nb + 'stop_existing_session'];
+    const p = spawn(exe, args, { windowsHide: true });
+    let buf = '', col = -1, app = -1, hdr = false, t = {}, recu = false;
+    const IGN = /^(dwm|explorer|vb[- ]?opti|electron|searchhost|shellexperiencehost|startmenuexperiencehost|textinputhost|applicationframehost|msedgewebview2|presentmon.*)\.exe$/i;
+    p.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!l) continue;
+      const c = l.split(',');
+      if (!hdr) { const c2 = c.findIndex(x => /msbetweenpresents/i.test(x)); if (c2 < 0) continue; hdr = true; col = c2; app = c.findIndex(x => /^application$|^processname$/i.test(x)); continue; }
+      const v = parseFloat(c[col]); if (!(v > 0)) continue; const nom = app >= 0 ? String(c[app] || '') : proc;
+      if (mode === 'tous' && IGN.test(nom)) continue;
+      const a = (t[nom] = t[nom] || []); a.push(v); if (a.length > 240) a.shift();
+      // le jeu : un des noms attendus ; sinon (mode sans filtre) l'appli qui a le plus d'images
+      let best = null; if (mode !== 'tous') best = nom; else { const connu = Object.keys(t).find(k => bas.includes(k.toLowerCase())); best = connu || Object.keys(t).sort((x, y) => t[y].length - t[x].length)[0]; }
+      const z = t[best]; let sum = 0, n = 0; for (let k = z.length - 1; k >= 0 && sum < 1000; k--) { sum += z[k]; n++; }
+      if (n && sum) { pmFps = Math.round(n / (sum / 1000)); pmAt = Date.now(); recu = true; pmInfo = 'OK : images reçues de ' + best + (mode === 'tous' ? ' (détection automatique)' : ''); } } });
+    p.stderr.on('data', (d) => { const m = String(d).trim().split('\n').pop().slice(0, 200); if (m) { pmInfo = 'PresentMon dit : ' + m; journal.ecrire('PresentMon : ' + m); } });
+    p.on('error', (e) => { pmInfo = 'Impossible de lancer PresentMon : ' + e.message + ' (antivirus ou droits administrateur ?)'; if (pm === p) pm = null; });
+    p.on('exit', (code) => { if (pm !== p) return; pm = null;
+      if (!hdr && Date.now() - t0 < 3000 && mode === 'f2') return lancer('f1');
+      if (!hdr && !/dit :/.test(pmInfo)) pmInfo = 'PresentMon s\'est arrêté (code ' + code + ') sans donner d\'images. Vérifie que l\'appli est bien en administrateur.'; });
+    pm = p;
+    if (mode !== 'tous') setTimeout(() => { if (pm === p && !recu && pmProc === proc) { try { p.kill(); } catch {} pm = null; pmInfo = 'Aucune image reçue de ' + noms.join(', ') + ' : essai en détection automatique…'; lancer('tous'); } }, 12000);
+  };
+  lancer('f2');
+}
+const tasklist = () => new Promise(r => exec('tasklist /fo csv /nh', { windowsHide: true, maxBuffer: 1e7 }, (e, o) => r((o || '').split('\n').map(l => (l.split('","')[0] || '').replace(/"/g, '').trim()).filter(Boolean))));
+const jeuEnCours = async () => { const n = await tasklist(); for (const g of GAMES) { const pre = g.proc.replace('*', '').toLowerCase(), m = n.filter(x => x.toLowerCase().startsWith(pre)); if (m.length) { const bons = m.filter(x => !/(_BE|_EAC|crash|browser|launcher|helper|setup)/i.test(x) && /\.exe$/i.test(x)); return { nom: g.nom, proc: bons.find(x => /gtaprocess|shipping|gta5/i.test(x)) || bons[0] || m[0], procs: bons.length ? bons : m }; } } return null; };
+function ovAppliquer(c, show) {
+  const n = Object.values(c.champs).filter(Boolean).length;
+  if (!c.actif || !n) { if (ov && !ov.isDestroyed()) ov.hide(); return; }
+  const w = 190, h = 14 + n * 22, wa = screen.getPrimaryDisplay().workArea, mg = 12;
+  const b = { width: w, height: h, x: c.pos.endsWith('d') ? wa.x + wa.width - w - mg : wa.x + mg, y: c.pos.startsWith('b') ? wa.y + wa.height - h - mg : wa.y + mg };
+  if (!ov || ov.isDestroyed()) {
+    ov = new BrowserWindow({ ...b, frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, focusable: false, resizable: false, hasShadow: false, show: false, webPreferences: { preload: path.join(__dirname, 'overlay-preload.js'), contextIsolation: true } });
+    ov.setAlwaysOnTop(true, 'screen-saver'); ov.setIgnoreMouseEvents(true); ov.loadFile(path.join(__dirname, 'renderer/overlay.html'));
+  } else ov.setBounds(b);
+  if (!ov.isVisible() && (show || !c.auto)) ov.showInactive();
+}
+const pingTcp = (h) => new Promise(r => { const t0 = process.hrtime.bigint(), s = require('net').connect({ host: h, port: 443, timeout: 1500 }); const fin = (v) => { try { s.destroy(); } catch {} r(v); };
+  s.once('connect', () => fin(Math.max(1, Math.round(Number(process.hrtime.bigint() - t0) / 1e6)))); s.once('timeout', () => fin(null)); s.once('error', () => fin(null)); });
+async function ovTick() {
+  if (ovBusy) return; ovBusy = true;
+  try {
+    const c = ovCfg();
+    if (!c.actif || !Object.values(c.champs).some(Boolean)) { if (ov && !ov.isDestroyed()) ov.hide(); pmStop(); return; }
+    const jeu = await jeuEnCours();
+    if (c.auto && !jeu) { if (ov && !ov.isDestroyed()) ov.hide(); pmStop(); return; }
+    ovAppliquer(c, true);
+    if (jeu && c.champs.fps) pmStart(jeu.proc, jeu.procs); else pmStop();
+    if (c.champs.gpu && Date.now() - gpuT > (global.VB_JEU ? 10000 : 3000)) { gpuT = Date.now(); ps(GPU_CMD).then(r => { gpuV = r.out === '' ? null : Number(r.out); }); }
+    if (c.champs.ping && Date.now() - pingT > 5000) { pingT = Date.now(); pingTcp(c.hote).then(v => { pingV = v; }); } // ping sans lancer de programme (connexion TCP), pour ne pas gêner le jeu
+    const [l, m] = await Promise.all([si.currentLoad(), si.mem()]);
+    if (ov && !ov.isDestroyed()) ov.webContents.send('ov', { fps: Date.now() - pmAt < 2500 ? pmFps : null, cpu: Math.round(l.currentLoad), gpu: gpuV, ram: Math.round(m.active / m.total * 100), ping: pingV, t: new Date().toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }), champs: c.champs, op: c.opacite });
+  } catch (e) { journal.ecrire('Overlay : ' + e); } finally { ovBusy = false; }
+}
+let dem = { t: 0, n: null }; // nombre de programmes au démarrage : mesuré en arrière-plan (ne ralentit pas le tableau de bord)
+const demCount = () => { if (Date.now() - dem.t > 120000 && API.demarrageListe) { dem.t = Date.now(); API.demarrageListe().then(l => { dem.n = (l || []).filter(x => x.on).length; }).catch(() => {}); } return dem.n; };
+const CIBLE = { power: 'ultime', gamemode: 'on', dvr: 'off', visual: 'perf', ptherm: 'off', prio: 'jeu', timer: 'on' };
+let winMin = false, icoCache = null, tray, quitting = false, win, gpuCache = { t: 0, v: null }, enJeu = false, liveCache = { t: 0, v: null };
+
+let specsCache = null;
+const specs = async () => specsCache || (specsCache = await specs0());
+const specs0 = async () => {
+  const [c, g, m] = await Promise.all([si.cpu(), si.graphics(), si.mem()]);
+  const gm = (g.controllers.find(x => /radeon|nvidia|geforce/i.test(x.model)) || g.controllers[0] || {}).model || '';
+  return { cpu: c.brand.replace(/AMD |Intel\(R\) |\(R\)|\(TM\)|\d+-Core Processor/g, '').trim(), gpu: gm.replace(/AMD Radeon |NVIDIA GeForce /g, ''), ram: Math.round(m.total / 1073741824) + ' Go' };
+};
+const L = process.env.LOCALAPPDATA || '';
+const GAMES = [
+  { nom: 'FiveM', desc: 'Caches CitizenFX (anti-crash serveur) + priorité en jeu.', p: [L + '\\FiveM\\FiveM.exe'], proc: 'FiveM*', caches: [['fivem_sc', 'Cache serveurs'], ['fivem_scp', 'Cache serveurs (privé)'], ['fivem_c', 'Cache général (data cache)']] },
+  { nom: 'GTA V', desc: 'Réglages Windows + priorité en jeu.', p: ['C:\\Program Files (x86)\\Steam\\steamapps\\common\\Grand Theft Auto V', 'C:\\Program Files\\Epic Games\\GTAV'], proc: 'GTA5*', caches: [] },
+  { nom: 'VALORANT', desc: 'Réglages Windows + priorité en jeu.', p: ['C:\\Riot Games\\VALORANT'], proc: 'VALORANT-Win64-Shipping', caches: [] },
+  { nom: 'Fortnite', desc: 'Réglages Windows + priorité en jeu.', p: ['C:\\Program Files\\Epic Games\\Fortnite'], proc: 'FortniteClient-Win64-Shipping', caches: [] }];
+const detecte = (g) => g.p.some(x => fs.existsSync(x));
+const mesure = async () => { const [m, c, t] = await Promise.all([si.mem(), si.currentLoad(), R.etatComplet(true)]); return { ram: m.active, proc: t.nproc, cpu: Math.round(c.currentLoad) }; };
+const API = {
+  win: (a) => { if (a === 'min') win.minimize(); if (a === 'max') win.isMaximized() ? win.unmaximize() : win.maximize(); if (a === 'close') { if ((store.get('prefs') || {}).tray && !quitting) win.hide(); else app.quit(); } },
+  async init() {
+    const [a, sp] = await Promise.all([ps('([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)'), specs()]);
+    return { consent: store.get('consent') === 2, prenom: store.get('prenom') || os.userInfo().username, admin: a.out === 'True', specs: sp };
+  },
+  consent: () => store.set('consent', 2),
+  refuser: () => app.quit(),
+  prenom: (p) => store.set('prenom', p),
+  // Pendant un jeu, VB OPTI se fait discret : priorité basse, caches vidés, une seule lecture des capteurs toutes les 5 s
+  enJeu(on) {
+    enJeu = !!on; global.VB_JEU = !!on;
+    try { if (win && !win.isDestroyed()) { win.webContents.send('jeu', !!on); win.webContents.setBackgroundThrottling(!!on); if (on && !win.isFocused() && win.isVisible() && !win.isMinimized()) { win.minimize(); winMin = true; } else if (!on && winMin) { winMin = false; win.restore(); } } } catch {}
+    try { os.setPriority(process.pid, on ? os.constants.priority.PRIORITY_BELOW_NORMAL : os.constants.priority.PRIORITY_NORMAL); } catch {}
+    if (on) { try { win && win.webContents.session.clearCache(); } catch {} try { global.gc && global.gc(); } catch {} }
+    return enJeu;
+  },
+  compte() { // nom du PC + photo du compte Windows / Microsoft (lecture locale, rien n'est envoyé)
+    if (compteC) return compteC; const u = os.userInfo().username, r = { pc: os.hostname(), user: u, photo: null };
+    const mime = (b) => b[0] === 0xff ? 'image/jpeg' : 'image/png';
+    try {
+      const d = path.join(process.env.APPDATA || '', 'Microsoft', 'Windows', 'AccountPictures'); let best = null;
+      for (const f of fs.readdirSync(d).filter(x => /\.accountpicture-ms$/i.test(x))) {
+        const b = fs.readFileSync(path.join(d, f)); // le fichier contient des images JPEG/PNG : on garde la plus grande
+        for (let i = 0; i < b.length - 4; i++) {
+          let fin = -1, ok = false;
+          if (b[i] === 0xff && b[i + 1] === 0xd8 && b[i + 2] === 0xff) { fin = b.indexOf(Buffer.from([0xff, 0xd9]), i + 3); ok = fin > 0; if (ok) fin += 2; }
+          else if (b[i] === 0x89 && b[i + 1] === 0x50 && b[i + 2] === 0x4e && b[i + 3] === 0x47) { fin = b.indexOf(Buffer.from('IEND'), i + 8); ok = fin > 0; if (ok) fin += 8; }
+          if (ok) { const x = b.slice(i, fin); if (!best || x.length > best.length) best = x; i = fin - 1; }
+        }
+      }
+      if (best) r.photo = 'data:' + mime(best) + ';base64,' + best.toString('base64');
+    } catch {}
+    if (!r.photo) try { const d = path.join(process.env.PROGRAMDATA || 'C:\\ProgramData', 'Microsoft', 'User Account Pictures'); const f = [u + '.png', u + '.jpg', 'user-192.png', 'user.png'].find(x => fs.existsSync(path.join(d, x))); if (f) { const b = fs.readFileSync(path.join(d, f)); r.photo = 'data:' + mime(b) + ';base64,' + b.toString('base64'); } } catch {}
+    return (compteC = r);
+  },
+  async biosRedemarrer() { // redémarre le PC directement dans le menu du BIOS/UEFI (10 s, annulable)
+    if (process.platform !== 'win32') return { ok: false, t: 'Disponible seulement sous Windows.' };
+    return new Promise(r => execFile('shutdown', ['/r', '/fw', '/t', '10', '/c', 'VB OPTI : redémarrage dans le BIOS'], { windowsHide: true }, (e, o, er) => r(e ? { ok: false, t: /1/.test(String(e.code)) || /fw|firmware|micrologiciel/i.test(String(er)) ? 'Ce PC ne démarre pas en UEFI, ou Windows refuse. Redémarre et appuie sur Suppr ou F2 au démarrage.' : 'Windows a refusé : ' + String(er || e.message).trim().slice(0, 150) } : { ok: true })));
+  },
+  async biosAnnuler() { return new Promise(r => execFile('shutdown', ['/a'], { windowsHide: true }, e => r(!e))); },
+  async redemarrer() { return new Promise(r => execFile('shutdown', ['/r', '/t', '30', '/c', 'VB OPTI : redémarrage pour finir de régler ton PC'], { windowsHide: true }, e => r(!e))); },
+  async live() {
+    if (enJeu && liveCache.v && Date.now() - liveCache.t < 5000) return liveCache.v;
+    const [c, m] = await Promise.all([si.currentLoad(), si.mem()]);
+    // GPU : la mesure Windows est lente (plusieurs secondes) → lancée en arrière-plan, on répond tout de suite avec la dernière valeur
+    if (!gpuCache.busy && Date.now() - gpuCache.t > 10000) { gpuCache.busy = true; gpuCache.t = Date.now();
+      ps("$c=(Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage' -EA SilentlyContinue).CounterSamples;if($c){[int][math]::Min(100,($c|Measure-Object CookedValue -Sum).Sum)}")
+        .then(r => { gpuCache.v = r.out === '' ? null : Number(r.out); }).catch(() => {}).finally(() => { gpuCache.busy = false; }); }
+    liveCache = { t: Date.now(), v: { cpu: Math.round(c.currentLoad), ram: Math.round(m.active / m.total * 100), gpu: gpuCache.v } }; return liveCache.v;
+  },
+  async etat() {
+    const [{ e }, disques] = await Promise.all([R.etatComplet(), si.fsSize().catch(() => [])]), h = store.get('hist') || [], der = [];
+    for (const k in e) { const l = [...h].reverse().find(x => x.k === k); if (l && l.apres !== e[k]) der.push({ k, v: l.apres }); }
+    // Chaque critère a un poids ; k/v = réglage à changer pour le corriger, page = page où le corriger à la main
+    const C = [
+      { l: 'PC en mode haute performance', ok: ['perf', 'ultime'].includes(e.power), w: 25, k: 'power', v: 'ultime' },
+      { l: 'Mode Jeu de Windows activé', ok: e.gamemode === 'on', w: 10, k: 'gamemode', v: 'on' },
+      { l: 'Enregistrement vidéo en fond coupé', ok: e.dvr === 'off', w: 10, k: 'dvr', v: 'off' },
+      { l: 'Windows plus léger (effets réduits)', ok: e.visual === 'perf', w: 5, k: 'visual', v: 'perf' },
+      { l: 'Carte graphique plus rapide (HAGS)', ok: e.hags === 'on', w: 10, k: 'hags', v: 'on' },
+      { l: 'Souris précise (sans accélération)', ok: e.souris === 'pose', w: 10, k: 'souris', v: 'pose' },
+      { l: 'Windows ne bride plus tes jeux (économie d\'énergie)', ok: e.ptherm === 'off', w: 5, k: 'ptherm', v: 'off' },
+      { l: 'Jeu au premier plan prioritaire', ok: e.prio === 'jeu', w: 5, k: 'prio', v: 'jeu' },
+      { l: 'Minuteur système précis (moins de saccades)', ok: e.timer === 'on', w: 5, k: 'timer', v: 'on' },
+      { l: 'Réseau plus réactif', ok: e.nagle === 'pose', w: 5, k: 'nagle', v: 'pose' }];
+    const dn = demCount(); if (dn !== null) C.push({ l: dn <= 10 ? 'Démarrage rapide (' + dn + ' programmes)' : dn + ' programmes au démarrage (trop)', ok: dn <= 10, w: 10, page: 'demarrage' });
+    const dc = disques.find(d => /^c/i.test(d.mount)) || disques[0]; if (dc) { const lib = Math.round(100 - dc.use); C.push({ l: 'Place sur le disque : ' + lib + ' % libre', ok: lib >= 15, w: 10, page: 'disque' }); }
+    // BIOS : chaque point du diagnostic compte dans le score (lu en arrière-plan, mis en cache)
+    const bd = API.biosCache ? API.biosCache() : null, WB = { 'Mode de démarrage': 5, 'Secure Boot': 5, 'TPM (fTPM / PTT)': 5, 'Vitesse de la RAM': 10, 'Double canal (dual channel)': 10, 'Intégrité de la mémoire (HVCI)': 5, 'Version du BIOS': 5 };
+    if (bd) for (const x of bd.items) if (WB[x.t]) C.push({ l: 'BIOS : ' + x.t + (x.etat === 'ok' ? '' : ' — ' + x.d), ok: x.etat !== 'warn', w: WB[x.t], page: 'bios' });
+    const tot = C.reduce((a, c) => a + c.w, 0), bon = C.reduce((a, c) => a + (c.ok ? c.w : 0), 0), score = Math.round(100 * bon / tot), bad = C.filter(c => !c.ok).length;
+    const note = score >= 90 ? 'A' : score >= 75 ? 'B' : score >= 60 ? 'C' : score >= 40 ? 'D' : 'E';
+    // Réglages qui ne marchent qu'après un redémarrage : en attente si modifiés depuis le dernier démarrage de Windows
+    const boot = Date.now() - os.uptime() * 1000, NOM = { timer: 'Minuteur système précis', hags: 'Carte graphique plus rapide (HAGS)', visual: 'Windows plus léger (effets réduits)' }, redem = [];
+    for (const k of Object.keys(NOM)) { const l = [...h].reverse().find(x => x.k === k); if (l && l.t > boot && l.src !== 'test') redem.push(NOM[k]); }
+    return { e, redem, checks: C, der, defauts: R.defauts, hist: h, score, note,
+      titre: bad ? `${score >= 75 ? 'Bon' : score >= 60 ? 'Moyen' : 'À améliorer'} — ${bad} point${bad > 1 ? 's' : ''} à revoir` : 'Excellent — tout est optimisé' };
+  },
+  appliquer: ({ k, v }) => R.appliquer(k, v, 'manuel'),
+  async reappliquer(l) { let ok = true; for (const x of l) if (!await R.appliquer(x.k, x.v, 'reapply')) ok = false; return ok; },
+  async plan() { const e = await R.etat(); return Object.entries(CIBLE).filter(([k, v]) => e[k] !== v).map(([k, v]) => ({ k, de: e[k], a: v })); },
+  async optimiser() {
+    const p = await API.plan(); let pr = !!store.get('pr');
+    if (simu.actif()) { p.forEach(x => simu.note(`${x.k} : ${x.de} → ${x.a}`)); return { n: p.length, pr: true, simu: true }; }
+    if (!pr) { const r = await ps("Checkpoint-Computer -Description 'VB OPTI' -RestorePointType MODIFY_SETTINGS -EA Stop"); pr = r.ok; if (pr) store.set('pr', true); }
+    const echecs = [];
+    for (const x of p) if (!await R.appliquer(x.k, x.a, '1clic')) echecs.push(x.k);
+    return { n: p.length - echecs.length, pr, echecs };
+  },
+  // Relance VB OPTI en administrateur (Windows demande la confirmation UAC)
+  relancerAdmin() {
+    return new Promise(res => {
+      const a = app.isPackaged ? '' : ` -ArgumentList '${app.getAppPath().replace(/'/g, "''")}'`;
+      execFile('powershell.exe', ['-NoProfile', '-Command', `Start-Process -FilePath '${process.execPath.replace(/'/g, "''")}'${a} -Verb RunAs`], { windowsHide: true }, e => { if (!e) setTimeout(() => app.quit(), 500); res(!e); });
+    });
+  },
+  restaurer: () => R.restaurer(),
+  scan: (k) => N.scan(k), vider: (k) => N.vider(k), ping: () => N.ping(),
+  jeux: () => GAMES.filter(detecte).map(g => g.nom),
+  jeuxInfo: () => GAMES.map(g => ({ nom: g.nom, desc: g.desc, detecte: detecte(g), caches: g.caches.map(([k, l]) => ({ k, l })) })),
+  async boost({ caches }) {
+    const av = await mesure(); let purge = 0;
+    for (const k of caches) { purge += await N.scan(k); await N.vider(k); }
+    await API.optimiser(); await new Promise(r => setTimeout(r, 3000));
+    return { av, ap: await mesure(), purge };
+  },
+  async priorite(nom) {
+    const g = GAMES.find(x => x.nom === nom); if (!g) return 0;
+    const r = await ps(`$n=0;Get-Process -Name '${g.proc}' -EA SilentlyContinue|%{$_.PriorityClass='High';$n++};$n`);
+    return Number(r.out.split('\n').pop()) || 0;
+  },
+  async latence(h) {
+    if (!/^[A-Za-z0-9.\-]{1,253}$/.test(h)) return null;
+    const r = await ps(`$p=Test-Connection '${h}' -Count 4 -EA SilentlyContinue|Select-Object -ExpandProperty ResponseTime;if($p){$m=$p|Measure-Object -Average -Minimum -Maximum;(([int]$m.Average),([int]$m.Minimum),([int]$m.Maximum)) -join ','}`);
+    return r.out ? r.out.split(',').map(Number) : [];
+  },
+  async inputlag() {
+    const r = await ps('(Get-CimInstance Win32_VideoController|Where-Object CurrentRefreshRate|Select-Object -First 1).CurrentRefreshRate');
+    const hz = Number(r.out) || 60;
+    return { hz, ms: (1000 / hz).toFixed(1), souris: await R.lire('souris'), nagle: await R.lire('nagle') };
+  },
+  prefsGet() { const c = { tray: false, autostart: false, notif: true, test: false, simu: false, raccourci: false, fluide: false, theme: '#ffffff', ...(store.get('prefs') || {}) }; if (!THEMES.includes(c.theme)) c.theme = '#ffffff';
+    if (c.pal !== 5) { c.pal = 5; c.theme = '#ffffff'; store.set('prefs', { ...(store.get('prefs') || {}), pal: 5, theme: '#ffffff' }); } // nouvelle palette noir / gris : thème blanc une fois
+    return c; },
+  async prefsSet(p) {
+    const c = { ...API.prefsGet() };
+    for (const k of ['tray', 'autostart', 'notif', 'test', 'simu', 'raccourci', 'fluide']) if (typeof p[k] === 'boolean') c[k] = p[k];
+    if (THEMES.includes(p.theme)) c.theme = p.theme;
+    if (typeof p.autostart === 'boolean') {
+      if (!app.isPackaged) return { err: "Disponible uniquement dans l'application installée (.exe)." };
+      const ok = await new Promise(r => execFile('schtasks', p.autostart ? ['/Create', '/TN', 'VB OPTI', '/TR', `"${process.execPath}"`, '/SC', 'ONLOGON', '/RL', 'HIGHEST', '/F'] : ['/Delete', '/TN', 'VB OPTI', '/F'], { windowsHide: true }, e => r(!e)));
+      if (!ok) return { err: 'Windows a refusé la modification (lance VB OPTI en administrateur).' };
+    }
+    store.set('prefs', c); if (typeof p.raccourci === 'boolean') appliquerRaccourci(c); return c;
+  },
+  async telecharger(u) {
+    const url = urlOk(String(u || '').trim()); if (!url) return { err: 'Lien invalide (http ou https uniquement).' };
+    fs.mkdirSync(DLDIR(), { recursive: true }); attente++; win.webContents.downloadURL(url); return { ok: true };
+  },
+  navigateur(u) { const url = urlOk(String(u || '').trim()); if (!url) return false; shell.openExternal(url); return true; },
+  dossier() { fs.mkdirSync(DLDIR(), { recursive: true }); shell.openPath(DLDIR()); return DLDIR(); },
+  dlListe: () => store.get('dls') || [],
+  log: (m) => { journal.ecrire('UI : ' + m); return true; },
+  async journalExporter() {
+    const r = await dialog.showSaveDialog(win, { defaultPath: 'journal-vb-opti.txt', filters: [{ name: 'Texte', extensions: ['txt'] }] });
+    if (r.canceled || !r.filePath) return false;
+    fs.writeFileSync(r.filePath, `VB OPTI ${app.getVersion()} · Electron ${process.versions.electron} · Windows ${os.release()}\r\n` + (journal.lire() || '(journal vide)'), 'utf8'); return true;
+  },
+  journalEffacer: () => { journal.effacer(); return true; },
+  async donneesReglages() {
+    const f = API.fpsGet(), p = API.prefsGet();
+    return { app: 'VB OPTI', v: 2, windows: await R.etat(), fps: { actif: f.actif, suivi: f.suivi, freeze: f.freeze, lat: f.lat, conc: f.conc, alerte: f.alerte, stream: f.stream, seuil: f.seuil, ferme: f.ferme, profils: f.profils }, prefs: { tray: p.tray, notif: p.notif, simu: p.simu, raccourci: p.raccourci, theme: p.theme }, ov: store.get('ov') || null };
+  },
+  async appliquerDonnees(d) {
+    if (!d || d.app !== 'VB OPTI') return { err: "Ce n'est pas une sauvegarde VB OPTI." };
+    if (d.fps && typeof d.fps === 'object') API.fpsSet(d.fps);
+    if (d.prefs && typeof d.prefs === 'object') await API.prefsSet({ tray: d.prefs.tray, notif: d.prefs.notif, theme: d.prefs.theme });
+    if (d.ov && typeof d.ov === 'object') { try { API.ovSet(d.ov); } catch {} }
+    const e = await R.etat(), diff = [];
+    for (const k in PERM) if (d.windows && PERM[k].includes(d.windows[k]) && e[k] !== d.windows[k]) diff.push({ k, de: e[k], a: d.windows[k] });
+    return { diff };
+  },
+  async exporterReglages() {
+    const r = await dialog.showSaveDialog(win, { defaultPath: 'reglages-vb-opti.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
+    if (r.canceled || !r.filePath) return false; fs.writeFileSync(r.filePath, JSON.stringify(await API.donneesReglages(), null, 1)); return true;
+  },
+  async importerReglages() {
+    const r = await dialog.showOpenDialog(win, { filters: [{ name: 'JSON', extensions: ['json'] }], properties: ['openFile'] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    let d; try { if (fs.statSync(r.filePaths[0]).size > 200000) throw 0; d = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')); } catch { return { err: 'Fichier illisible.' }; }
+    return API.appliquerDonnees(d);
+  },
+  // Code à partager : tes réglages dans un texte copiable (aucun envoi sur Internet)
+  async partageCopier() { clipboard.writeText('VBOPTI1:' + Buffer.from(JSON.stringify(await API.donneesReglages())).toString('base64')); return true; },
+  async partageColler() {
+    const t = clipboard.readText().trim(); if (!t.startsWith('VBOPTI1:') || t.length > 200000) return { err: "Le presse-papiers ne contient pas de code VB OPTI. Copie d'abord le code reçu." };
+    let d; try { d = JSON.parse(Buffer.from(t.slice(8), 'base64').toString('utf8')); } catch { return { err: 'Code illisible ou incomplet.' }; }
+    return API.appliquerDonnees(d);
+  },
+  async importAppliquer(l) { for (const x of Array.isArray(l) ? l : []) if (PERM[x.k] && PERM[x.k].includes(x.a)) await R.appliquer(x.k, x.a, 'import'); return true; },
+  ovGet: () => ovCfg(),
+  ovSet(p) {
+    const c = ovCfg();
+    for (const k of ['actif', 'auto']) if (typeof p[k] === 'boolean') c[k] = p[k];
+    if (['hg', 'hd', 'bg', 'bd'].includes(p.pos)) c.pos = p.pos;
+    if ([1, 0.8, 0.6, 0.3, 0].includes(p.opacite)) c.opacite = p.opacite;
+    if (typeof p.hote === 'string' && /^[A-Za-z0-9.\-]{1,253}$/.test(p.hote)) { c.hote = p.hote; pingT = 0; }
+    if (p.champs && typeof p.champs === 'object') for (const k of Object.keys(OV_DEF.champs)) if (typeof p.champs[k] === 'boolean') c.champs[k] = p.champs[k];
+    store.set('ov', c); ovAppliquer(c, false); return c;
+  },
+  // Icônes des jeux : lues sur ton PC, dans leurs fichiers .exe (rien n'est téléchargé)
+  async jeuxIcones() {
+    if (icoCache) return icoCache;
+    const LA = process.env.LOCALAPPDATA || '', o = {};
+    const C = { FiveM: [LA + '\\FiveM\\FiveM.exe'], 
+      'GTA V': ['C:\\Program Files (x86)\\Steam\\steamapps\\common\\Grand Theft Auto V\\GTA5.exe', 'C:\\Program Files\\Epic Games\\GTAV\\GTA5.exe', 'C:\\Program Files\\Rockstar Games\\Grand Theft Auto V\\GTA5.exe'],
+      VALORANT: ['C:\\Riot Games\\Riot Client\\RiotClientServices.exe', 'C:\\Riot Games\\VALORANT\\live\\ShooterGame\\Binaries\\Win64\\VALORANT-Win64-Shipping.exe'],
+      Fortnite: ['C:\\Program Files\\Epic Games\\Fortnite\\FortniteGame\\Binaries\\Win64\\FortniteClient-Win64-Shipping.exe'] };
+    for (const [n, L] of Object.entries(C)) { o[n] = null; const f = L.find(x => fs.existsSync(x)); if (f) { try { const img = await app.getFileIcon(f, { size: 'large' }); if (!img.isEmpty()) o[n] = img.toDataURL(); } catch {} } }
+    icoCache = o;
+    return o;
+  },
+  pmEtat() { return { present: !!pmExe(), info: pmInfo || 'Pas de jeu détecté pour le moment.', fps: Date.now() - pmAt < 2500 ? pmFps : null }; },
+  pmDossier() { const d = path.join(app.getPath('userData'), 'PresentMon'); fs.mkdirSync(d, { recursive: true }); shell.openPath(d); return true; },
+  async infos() { const [o, s] = await Promise.all([si.osInfo(), specs()]); const c = await si.cpu(); return { ...s, coeurs: c.physicalCores + ' cœurs / ' + c.cores + ' threads', os: o.distro + ' ' + o.build }; },
+  effacer() { store.tout(); journal.effacer(); app.relaunch(); app.exit(); },
+};
+Object.assign(API, require('./modules/jeux2')({ ps, si, store, API, GAMES }));
+Object.assign(API, require('./modules/extras')({ ps, si, store, R, GAMES, API, shell, dialog, getWin: () => win, notify: (t, b) => { if ((store.get('prefs') || {}).notif !== false) new Notification({ title: t, body: b, icon: ICONE_NOTIF, silent: false }).show(); } }));
+Object.assign(API, require('./modules/outils')({ ps, store, API }));
+setTimeout(demCount, 5000);
+// Filets de sécurité : une erreur imprévue est notée dans le journal, l'appli ne se ferme pas
+API.jsErreur = (t) => { journal.ecrire('Interface : ' + String(t).slice(0, 600)); return true; };
+ipcMain.handle('api', async (e, n, a) => { try { return await API[n](a); } catch (err) { journal.ecrire(`API ${n} : ${(err && err.stack) || err}`); throw err; } });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); pmStop(); });
+let nettoye = false; // à la fermeture : remet les réglages du mode sans délai / FPS boost
+app.on('before-quit', async (e) => { if (nettoye) return; e.preventDefault(); nettoye = true; try { await API.finJeu(); } catch {} app.quit(); });
+app.whenReady().then(() => {
+  win = new BrowserWindow({ width: 1280, height: 800, minWidth: 1000, minHeight: 650, frame: false, show: false, backgroundColor: '#000000',
+    icon: path.join(__dirname, '../build/icon.ico'), webPreferences: { backgroundThrottling: false,  preload: path.join(__dirname, 'preload.js'), contextIsolation: true } });
+  win.once('ready-to-show', () => win.show());
+  win.loadFile(path.join(__dirname, 'renderer/index.html'));
+  R.etatComplet(true).catch(() => {}); specs().catch(() => {}); // préchauffage : le tableau de bord s'ouvre instantanément
+  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, '../build/icon.png')).resize({ width: 16, height: 16 }));
+  tray.setToolTip('VB OPTI');
+  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Ouvrir VB OPTI', click: () => win.show() }, { label: 'Quitter', click: () => { quitting = true; app.quit(); } }]));
+  tray.on('click', () => win.show());
+  appliquerRaccourci(API.prefsGet());
+  setTimeout(async () => { try { const p = store.get('prefs') || {}; if (!p.majAuto || !p.depot) return; const r = await API.majVerif(); if (r && r.neuf && Notification.isSupported()) new Notification({ title: 'VB OPTI', body: 'Version ' + r.v + ' disponible : ouvre « Mises à jour ».', icon: ICONE_NOTIF }).show(); } catch {} }, 25000);
+  setInterval(ovTick, 1500); ovAppliquer(ovCfg(), false);
+  // Préchauffage : on lit les réglages et les icônes pendant que la fenêtre s'ouvre, pour que le tableau de bord soit prêt tout de suite
+  R.etatComplet(true).catch(() => {}); API.jeuxIcones().catch(() => {}); if (API.biosCache) API.biosCache();
+  journal.ecrire(`Démarrage VB OPTI ${app.getVersion()} · Electron ${process.versions.electron} · Windows ${os.release()}`);
+  // Téléchargements : uniquement ceux lancés par l'utilisateur, enregistrés dans « VB OPTI Downloads », jamais exécutés
+  win.webContents.session.on('will-download', (e, item) => {
+    if (attente <= 0) { e.preventDefault(); return; }
+    attente--;
+    const nom = path.basename(item.getFilename()).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_') || 'telechargement';
+    const ext = path.extname(nom), base = path.basename(nom, ext); let dest = path.join(DLDIR(), nom), i = 1;
+    while (fs.existsSync(dest)) dest = path.join(DLDIR(), `${base} (${i++})${ext}`);
+    item.setSavePath(dest);
+    const send = (etat) => win.webContents.send('dl', { nom: path.basename(dest), recu: item.getReceivedBytes(), total: item.getTotalBytes(), etat });
+    item.on('updated', () => send('en cours'));
+    item.once('done', (ev, state) => { send(state === 'completed' ? 'terminé' : 'échoué');
+      const l = store.get('dls') || []; l.push({ nom: path.basename(dest), taille: item.getReceivedBytes(), date: Date.now(), etat: state }); store.set('dls', l.slice(-50)); });
+  });
+});
+app.on('window-all-closed', () => app.quit());

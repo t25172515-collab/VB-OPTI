@@ -1,0 +1,52 @@
+{
+  "name": "vb-opti",
+  "version": "2.13.6",
+  "description": "VB OPTI - Optimiseur PC gaming",
+  "main": "src/main.js",
+  "author": "VB OPTI",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win nsis"
+  },
+  "dependencies": {
+    "systeminformation": "^5.23.5"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.vbopti.app",
+    "productName": "VB OPTI",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "build/icon.ico",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.png",
+      "requestedExecutionLevel": "requireAdministrator"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "VB OPTI",
+      "deleteAppDataOnUninstall": true,
+      "artifactName": "VB-OPTI-Setup.exe",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
+      "language": "1036",
+      "runAfterFinish": true,
+      "uninstallDisplayName": "VB OPTI",
+      "perMachine": false
+    }
+  }
+}

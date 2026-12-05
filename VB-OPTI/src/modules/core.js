@@ -62,3 +62,12 @@ exports.stall = async (cb, surExit, seuil) => {
   cp.on('error', () => { if (surExit) surExit(); }); cp.on('exit', () => { if (surExit) surExit(); });
   return { stop() { try { cp.stdin.end(); } catch {} try { cp.kill(); } catch {} } };
 };
+// ---- Latence : minuteur précis (processus natif qui vit pendant la partie) et fin de la mise en économie du jeu ----
+exports.timer = async () => {
+  if (!(await pret())) return null; const p = chemin(); if (!p) return null;
+  let cp; try { cp = spawn(p, ['timer'], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); } catch { return null; }
+  cp.on('error', () => {}); cp.stdout.on('data', () => {});
+  return { kill() { try { cp.stdin.end(); } catch {} try { cp.kill(); } catch {} } };
+};
+exports.eco = async (proc) => { const noms = String(proc || '').split('|').filter(Boolean); if (!noms.length || !noms.every(nomOk)) return null; const o = await run(['eco', ...noms]); return o === null ? null : Number(o.trim()) || 0; };
+exports.ecoPid = async (mode, pids) => { if (!['on', 'reset'].includes(mode) || !pids.every(Number.isInteger) || !pids.length) return null; const o = await run(['ecopid', mode, ...pids.map(String)]); return o === null ? null : Number(o.trim()) || 0; };

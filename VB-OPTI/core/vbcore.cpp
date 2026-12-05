@@ -1,5 +1,5 @@
 // VB OPTI - noyau natif (C++). Petit programme appelé par l'application : rapide, sans PowerShell.
-// Commandes : ver | procs | prio <classe> <nom>... | fond --bas <nom>... --haut <nom>... | setprio <pid> <classe> | kill <nom> | stall [seuil_ms] | regget <clé> <nom> | regset <clé> <nom> <nombre> | regdel <clé> <nom>
+// Commandes : ver | procs | prio <classe> <nom>... | fond --bas <nom>... --haut <nom>... | setprio <pid> <classe> | kill <nom> | stall [seuil_ms] | timer | eco <nom>... | ecopid <on|reset> <pid>... | regget <clé> <nom> | regset <clé> <nom> <nombre> | regdel <clé> <nom>
 //             size <dossier>... | clean <dossier>...
 // Règles de sécurité : jamais de réseau, jamais d'écriture ailleurs que dans le registre demandé,
 // et « clean » refuse les dossiers système / racines / chemins avec « .. ».
@@ -334,6 +334,69 @@ static int killCmd(const std::vector<W>& a) {
   return 0;
 }
 
+
+// ---------- Latence : minuteur système précis et fin de la « mise en économie » du jeu ----------
+// timer : demande un minuteur à 0,5 ms (comme un jeu bien codé) et le garde tant que l'appli qui nous a lancés est ouverte.
+//         (remplace le petit programme PowerShell d'avant : plus léger, aucune fenêtre, plus fiable)
+// eco <noms...> : retire au jeu la « limitation d'énergie » (EcoQoS / Power Throttling) de Windows 11, qui peut ralentir ses fils d'exécution.
+typedef LONG (WINAPI *NtSetTimerResolution_t)(ULONG, BOOLEAN, PULONG);
+struct PowerThrottle { ULONG Version; ULONG ControlMask; ULONG StateMask; };
+typedef BOOL (WINAPI *SetProcessInformation_t)(HANDLE, int, LPVOID, DWORD);
+static int timerCmd(const std::vector<W>&) {
+  ULONG actuel = 0; bool ok = false;
+  HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+  NtSetTimerResolution_t f = nt ? (NtSetTimerResolution_t)GetProcAddress(nt, "NtSetTimerResolution") : nullptr;
+  if (f && f(5000, TRUE, &actuel) == 0) ok = true; else { timeBeginPeriod(1); actuel = 10000; ok = true; }
+  out("ok " + std::to_string(actuel / 10) + "us");
+  HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+  for (;;) {
+    Sleep(1000);
+    DWORD n = 0;
+    if (in && in != INVALID_HANDLE_VALUE && GetFileType(in) == FILE_TYPE_PIPE && !PeekNamedPipe(in, nullptr, 0, nullptr, &n, nullptr)) break;
+  }
+  if (f) { ULONG x = 0; f(5000, FALSE, &x); } else timeEndPeriod(1);
+  return ok ? 0 : 1;
+}
+static int ecoCmd(const std::vector<W>& a) {
+  if (a.empty()) { err("noms attendus"); return 2; }
+  HMODULE k = GetModuleHandleW(L"kernel32.dll");
+  SetProcessInformation_t spi = k ? (SetProcessInformation_t)GetProcAddress(k, "SetProcessInformation") : nullptr;
+  if (!spi) { out("0"); return 0; } // Windows trop ancien : rien à faire
+  int n = 0;
+  for (auto& p : listeProcs(a)) {
+    if (protege(p.nom)) continue;
+    HANDLE h = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, p.pid);
+    if (!h) continue;
+    PowerThrottle t = { 1, 0x1 /* PROCESS_POWER_THROTTLING_EXECUTION_SPEED */, 0 /* 0 = jamais limité */ };
+    if (spi(h, 4 /* ProcessPowerThrottling */, &t, sizeof(t))) n++;
+    CloseHandle(h);
+  }
+  out(std::to_string(n));
+  return 0;
+}
+
+
+// ecopid <on|reset> <pid>... : met des processus précis en « économie » (on) ou les remet au choix de Windows (reset).
+// Sert à rendre VB OPTI lui-même le plus discret possible pendant une partie.
+static int ecoPidCmd(const std::vector<W>& a) {
+  if (a.size() < 2 || (a[0] != L"on" && a[0] != L"reset")) { err("on|reset puis des pid"); return 2; }
+  bool on = a[0] == L"on";
+  HMODULE k = GetModuleHandleW(L"kernel32.dll");
+  SetProcessInformation_t spi = k ? (SetProcessInformation_t)GetProcAddress(k, "SetProcessInformation") : nullptr;
+  if (!spi) { out("0"); return 0; }
+  int n = 0;
+  for (size_t i = 1; i < a.size(); i++) {
+    DWORD pid = (DWORD)wcstoul(a[i].c_str(), nullptr, 10); if (!pid || pid == GetCurrentProcessId()) continue;
+    HANDLE h = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) continue;
+    PowerThrottle t = { 1, on ? 0x1u : 0x0u, on ? 0x1u : 0x0u };
+    if (spi(h, 4, &t, sizeof(t))) n++;
+    CloseHandle(h);
+  }
+  out(std::to_string(n));
+  return 0;
+}
+
 // ---------- Détecteur de micro-blocages du PC (« stall ») ----------
 // Un fil très prioritaire dort 5 ms en boucle et mesure son réveil : si Windows le réveille en retard de plus que le seuil,
 // c'est que TOUT le PC a eu un blocage (pilote, disque, processeur saturé...). Chaque blocage est écrit en une ligne JSON.
@@ -473,7 +536,7 @@ int main() {
   std::vector<W> a;
   for (int i = 2; i < argc; i++) a.push_back(av[i]);
   int r = 1;
-  if (c == L"ver") { out("vbcore 3"); r = 0; }
+  if (c == L"ver") { out("vbcore 5"); r = 0; }
   else if (c == L"procs") r = procs();
   else if (c == L"regget" && a.size() == 2) r = regget(a[0], a[1]);
   else if (c == L"regset" && a.size() == 3) r = regset(a[0], a[1], a[2]);
@@ -483,6 +546,9 @@ int main() {
   else if (c == L"setprio") r = setPrioCmd(a);
   else if (c == L"kill") r = killCmd(a);
   else if (c == L"stall") r = stallCmd(a);
+  else if (c == L"timer") r = timerCmd(a);
+  else if (c == L"eco") r = ecoCmd(a);
+  else if (c == L"ecopid") r = ecoPidCmd(a);
   else if (c == L"size") r = sizeCmd(a);
   else if (c == L"clean") r = cleanCmd(a);
   else err("commande inconnue");

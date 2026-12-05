@@ -349,6 +349,7 @@ const API = {
     try { const e = await R.etat(); add('Réglages Windows : ' + JSON.stringify(e)); } catch {}
     try { const fz = (await API.freezes()).filter(x => x.t > Date.now() - 3600e3); add(`Micro-freezes (dernière heure) : ${fz.length}`); fz.slice(-30).forEach(x => add('  ' + new Date(x.t).toLocaleTimeString('fr-BE') + ' ' + Math.round(x.ms) + ' ms cpu ' + x.cpu + ' ram ' + x.ram + ' disque ' + x.disk + ' gpu ' + x.gpu + ' ' + (x.top || ''))); } catch {}
     try { const c = await API.carteEtat(); add('Cartes réseau : ' + JSON.stringify(c)); } catch {}
+    try { const l = Object.entries(LENT).sort((a, b) => b[1].tot - a[1].tot).slice(0, 12); add('Appels lents (> 600 ms) : ' + (l.length ? l.map(([k, o]) => k + ' ×' + o.n + ' moy ' + Math.round(o.tot / o.n) + ' ms max ' + o.max + ' ms').join(' ; ') : 'aucun')); } catch {}
     add('--- Journal ---'); add(journal.lire() || '(journal vide)');
     fs.writeFileSync(r.filePath, L.join('\r\n'), 'utf8'); return true;
   },
@@ -429,7 +430,8 @@ Object.assign(API, require('./modules/extras2')({ ps, store, API, GAMES, N, jour
 setTimeout(demCount, 5000);
 // Filets de sécurité : une erreur imprévue est notée dans le journal, l'appli ne se ferme pas
 API.jsErreur = (t) => { journal.ecrire('Interface : ' + String(t).slice(0, 600)); return true; };
-ipcMain.handle('api', async (e, n, a) => { try { return await API[n](a); } catch (err) { journal.ecrire(`API ${n} : ${(err && err.stack) || err}`); throw err; } });
+const LENT = {}; // appels lents (plus de 600 ms) : sert à repérer ce qu'il faut encore accélérer, visible dans le rapport de diagnostic
+ipcMain.handle('api', async (e, n, a) => { const t0 = Date.now(); try { const r = await API[n](a); const d = Date.now() - t0; if (d > 600 && !/test|bench|scan|nettoy|clean|optim|vitesse|disque|maj|accesConnecter|admin|reparer|appliquer|restaurer|corriger|latence|qos|rapport|exporter|importer|ping/i.test(n)) { const o = LENT[n] || (LENT[n] = { n: 0, max: 0, tot: 0 }); o.n++; o.tot += d; o.max = Math.max(o.max, d); } return r; } catch (err) { journal.ecrire(`API ${n} : ${(err && err.stack) || err}`); throw err; } });
 app.on('will-quit', () => { globalShortcut.unregisterAll(); pmStop(); });
 let nettoye = false; // à la fermeture : remet les réglages du mode sans délai / FPS boost
 app.on('before-quit', async (e) => { if (nettoye) return; e.preventDefault(); nettoye = true; try { await API.finJeu(); } catch {} app.quit(); });

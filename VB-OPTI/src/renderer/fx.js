@@ -26,7 +26,7 @@
       if (GRILLES.test(el.className.split(' ')[0])) for (const c of el.children) { c.classList.add('fxi'); c.style.setProperty('--i', Math.min(i++, 9)); }
       else { el.classList.add('fxi'); el.style.setProperty('--i', Math.min(i++, 9)); }
     }
-    page.classList.add('in'); clearTimeout(fin); fin = setTimeout(() => page.classList.remove('in'), 1200);
+    page.classList.add('in'); clearTimeout(fin); fin = setTimeout(() => page.classList.remove('in'), 600);
     sweep();
     score(); prepTout();
   };
@@ -45,7 +45,7 @@
     s.style.setProperty('--r1', T[0]); s.style.setProperty('--r2', T[1]); s.style.setProperty('--r3', T[2]); s.style.setProperty('--ring', T[2]);
     requestAnimationFrame(() => s.style.setProperty('--p', Math.max(0, Math.min(100, cible))));
     setTimeout(() => { try { if (s.isConnected && Math.round(parseFloat(getComputedStyle(s).getPropertyValue('--p')) || 0) !== Math.max(0, Math.min(100, cible))) { s.style.transition = 'none'; s.style.setProperty('--p', Math.max(0, Math.min(100, cible))); } } catch {} }, 1500);
-    const t0 = performance.now(), d = 900;
+    const t0 = performance.now(), d = 450;
     const f = n => { const k = Math.min(1, (n - t0) / d); t.nodeValue = Math.round(cible * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(f); };
     requestAnimationFrame(f);
   }

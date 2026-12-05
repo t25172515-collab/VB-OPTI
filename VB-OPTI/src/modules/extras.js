@@ -3,6 +3,7 @@ const { exec } = require('child_process');
 const os = require('os');
 const fs = require('fs'), { spawn, execFile } = require('child_process');
 const simu = require('./simu'), journal = require('./journal'), core = require('./core');
+let electronApp = null; try { electronApp = require('electron').app; } catch {}
 const MC = { v: null, p: null }, MAT = { t: 0, v: null }, BD = { t: 0, v: null, p: null };
 module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify }) => {
   const esc = (s) => String(s).replace(/'/g, "''");
@@ -92,7 +93,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   }
   // Minuteur à 0,5 ms (comme le fait un jeu bien codé) : un petit processus qui ne vit que pendant la partie
   const TMR = `Add-Type -TypeDefinition 'using System.Runtime.InteropServices;public static class VBT{[DllImport("ntdll.dll")]public static extern int NtSetTimerResolution(uint d,bool s,out uint c);}';$c=[uint32]0;[VBT]::NtSetTimerResolution(5000,$true,[ref]$c)|Out-Null;while($true){Start-Sleep 3600}`;
-  function timerStart() { try { const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', TMR], { windowsHide: true, stdio: 'ignore' }); p.on('error', () => {}); timers.add(p); return p; } catch { return null; } }
+  async function timerStart() { try { const n = await core.timer(); if (n) { timers.add(n); return n; } } catch {} try { const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', TMR], { windowsHide: true, stdio: 'ignore' }); p.on('error', () => {}); timers.add(p); return p; } catch { return null; } }
   const timers = new Set(); process.on('exit', () => { for (const p of timers) try { p.kill(); } catch {} });
   function timerStop(p) { if (!p) return; try { p.kill(); } catch {} timers.delete(p); }
   // Reprise après coupure : ce qui a été changé pendant la partie est noté sur disque, pour tout remettre même si le PC s'éteint en plein jeu
@@ -141,6 +142,12 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     const an = { jeu: s.jeu, debut: s.debut, fin, cpuMoy, cpuMax, ramMax, tmax: s.tmax || null, freezes: fr.length, ping: pingR, causes, resume: causes[0].slice(0, 110) };
     const l = store.get('analyses') || []; l.push(an); store.set('analyses', l.slice(-20)); return an;
   }
+  // VB OPTI se fait le plus discret possible pendant une partie : priorité basse + mode économie de Windows pour tous ses processus
+  const discret = async (on) => { try {
+    const pids = electronApp ? electronApp.getAppMetrics().map(m => m.pid).filter(Number.isInteger) : []; if (!pids.length) return;
+    await core.ecoPid(on ? 'on' : 'reset', pids);
+    for (const p of pids) if (p !== process.pid) await core.setprio(p, on ? 'BelowNormal' : 'Normal');
+  } catch {} };
   let tickJeu = false; let cur = null;
   // Mesure de la connexion pendant la partie : un ping vers ta box et un vers Internet toutes les 3 s (ping.exe de Windows, quelques octets)
   let passerelle = null, pingBusy = false;
@@ -173,9 +180,9 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
         if (c.actif) notify('FPS boost activé', g.nom + ' détecté.');
         if (c.actif) {
           const pf = c.profils[g.nom] || {};
-          await API.priorite(g.nom);
+          await API.priorite(g.nom); try { const n = await core.eco(g.proc); if (n) journal.ecrire('Jeu sans mise en économie Windows (EcoQoS) : ' + n + ' processus'); } catch {}
           if (!c.lat) await sysStart(cur);
-          cur.fond = await fondStart(); cur.timer = timerStart(); // le boost FPS profite aussi des réglages système (priorité du jeu pour Windows)
+          cur.fond = await fondStart(); cur.timer = await timerStart(); cur.discret = true; await discret(true); // le boost FPS profite aussi des réglages système (priorité du jeu pour Windows)
           if (pf.power) { cur.power = await R.lire('power'); sauvSession(cur); await R.appliquer('power', pf.power, 'profil'); }
           if (pf.fermer !== false) for (const n of c.ferme) {
             let path = await core.kill(n);
@@ -183,14 +190,14 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
              if (/\.exe$/i.test(path)) cur.fermes.push(path);
           }
         }
-        if (c.lat) { await new Promise(r => setTimeout(r, 45000)); /* on attend la fin du chargement du jeu avant les réglages : pas de saccade au lancement */ if (!cur) return; if (!cur.fond) cur.fond = await fondStart(); if (!cur.timer) { cur.timer = timerStart(); } await latenceStart(cur); notify('Mode sans délai', g.nom + ' : ' + ((cur.sys && cur.sys.ok) || 0) + ' réglage(s) système + réseau optimisés.'); }
+        if (c.lat) { await new Promise(r => setTimeout(r, 45000)); /* on attend la fin du chargement du jeu avant les réglages : pas de saccade au lancement */ if (!cur) return; if (!cur.fond) cur.fond = await fondStart(); if (!cur.timer) { cur.timer = await timerStart(); } if (!cur.discret) { cur.discret = true; await discret(true); } await latenceStart(cur); notify('Mode sans délai', g.nom + ' : ' + ((cur.sys && cur.sys.ok) || 0) + ' réglage(s) système + réseau optimisés.'); }
         if (c.conc) { cur.conc = await API.concStart(); }
       } else if (g && cur && c.alerte && Date.now() - (cur.tt || 0) > 15000) { // alerte surchauffe : une mesure toutes les 15 s, seulement pendant un jeu
         cur.tt = Date.now(); const t = await API.temps(), seuil = Number(c.seuil) || 85, max = Math.max(t.cpu || 0, t.gpu || 0); cur.tmax = Math.max(cur.tmax || 0, max);
         if (max >= seuil && Date.now() - (cur.at || 0) > 180000) { cur.at = Date.now(); API.alerteSon(); notify('Surchauffe', `${t.cpu ? 'CPU ' + t.cpu + ' °C' : ''}${t.cpu && t.gpu ? ' · ' : ''}${t.gpu ? 'GPU ' + t.gpu + ' °C' : ''} (seuil ${seuil} °C). Vérifie ta ventilation.`); }
       } else if (!g && cur) {
         const s = cur; cur = null; API.enJeu(false); try { const an = analyser(s, c); if (an) notify('Partie terminée : ' + s.jeu, an.resume); } catch (e) { journal.ecrire('Analyse de partie : ' + e); }
-        timerStop(s.timer); await fondStop(s.fond); await latenceStop(s); if (!s.lat && s.sys) await sysStop(s); if (s.conc) await API.concStop();
+        timerStop(s.timer); if (s.discret) await discret(false); await fondStop(s.fond); await latenceStop(s); if (!s.lat && s.sys) await sysStop(s); if (s.conc) await API.concStop();
         if (s.lat) notify('Mode sans délai terminé', 'Réglages remis.');
         if (c.actif) notify('FPS boost terminé', s.jeu + ' fermé : réglages remis.');
         store.set('partieCours', null);
@@ -246,7 +253,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       return t;
     },
     async finJeu() { // appelé à la fermeture de VB OPTI : on remet tout en place
-      if (!cur) return; const s = cur; cur = null; await latenceStop(s); if (s.conc) await API.concStop();
+      if (!cur) return; const s = cur; cur = null; if (s.discret) await discret(false); await latenceStop(s); if (s.conc) await API.concStop();
       for (const p of s.fermes) await ps(`Start-Process '${esc(p)}'`);
       if (['eco', 'equilibre', 'perf', 'ultime'].includes(s.power)) await R.appliquer('power', s.power, 'profil'); store.set('sessionAvant', null);
     },

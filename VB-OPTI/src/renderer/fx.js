@@ -44,6 +44,7 @@
     const T = cible >= 75 ? ['#ffffff', '#b9f3d5', '#4fd99a'] : cible >= 60 ? ['#fff6df', '#ffdf9a', '#ffb84d'] : ['#ffe3e6', '#ffa3ad', '#ff5c6c'];
     s.style.setProperty('--r1', T[0]); s.style.setProperty('--r2', T[1]); s.style.setProperty('--r3', T[2]); s.style.setProperty('--ring', T[2]);
     requestAnimationFrame(() => s.style.setProperty('--p', Math.max(0, Math.min(100, cible))));
+    setTimeout(() => { try { if (s.isConnected && Math.round(parseFloat(getComputedStyle(s).getPropertyValue('--p')) || 0) !== Math.max(0, Math.min(100, cible))) { s.style.transition = 'none'; s.style.setProperty('--p', Math.max(0, Math.min(100, cible))); } } catch {} }, 1500);
     const t0 = performance.now(), d = 900;
     const f = n => { const k = Math.min(1, (n - t0) / d); t.nodeValue = Math.round(cible * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(f); };
     requestAnimationFrame(f);

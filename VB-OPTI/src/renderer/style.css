@@ -492,8 +492,6 @@ li{transition:transform .2s var(--spring)}
 .mtr-d{stroke:#fff4;stroke-width:6}
 .card::after{display:none}
 .card:hover::after{opacity:0}
-#page>*:not(.fxi){content-visibility:auto;contain-intrinsic-size:auto 200px}
-img{content-visibility:auto}
 .card,.box,.gs div,.ck,#nav a{will-change:auto}
 /* STYLÉ : cartes en verre sombre, filet lumineux en haut, coins plus doux */
 :root{--ac2:#7cf0b8;--edge:#ffffff14}

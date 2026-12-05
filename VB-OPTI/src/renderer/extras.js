@@ -245,10 +245,8 @@ P.fps = async () => {
   <li><b>Minuteur système à 0,5 ms</b> et <b>mémoire de cache vidée</b> quand elle manque : moins de saccades. Un petit processus invisible tourne seulement pendant la partie.</li>
   <li><b>Windows donne la priorité aux jeux</b> : réseau non bridé, tâches « Jeux » en priorité haute, processeur à 100 % sans mise en veille des cœurs (effet réel sur les saccades).</li>
   <li><b>Plus aucune économie d'énergie qui coupe</b> : Wi-Fi, lien carte graphique/SSD (PCIe) et USB restent à fond, boost du processeur agressif (moins de micro-coupures et de pics de ping).</li>
-  <li><b>Réseau</b> : fusion des paquets (RSC) coupée pendant le jeu = moins de latence.</li>
   <li><b>Carte graphique puissante forcée pour ton jeu</b> (utile si ton PC a deux cartes graphiques).</li>
   <li><b>Game DVR coupé</b> et <b>Mode Jeu activé</b> (petit effet).</li>
-  <li><b>Algorithme de Nagle désactivé</b> : concerne le TCP, effet variable selon le jeu.</li>
   <li><b>Cache DNS vidé</b> (effet mineur).</li>
   <li><b>VB OPTI passe en priorité basse</b> pour ne pas te gêner.</li></ul>
   <div class="al">VB OPTI doit rester ouvert (tu peux le réduire dans la zone de notification). La détection prend jusqu'à 5 secondes. Le ping vers le serveur ne peut pas être à zéro : VB OPTI supprime les retards de ton PC, pas ceux d'Internet. Pour le meilleur ping, utilise un câble réseau. Tout est remis à la fermeture du jeu (même après un plantage, au prochain lancement).</details></div></div>`);

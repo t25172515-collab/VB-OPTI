@@ -28,7 +28,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   setInterval(() => { const n = Date.now(), d = n - last; last = n; if (FL().freeze && !stallProc && d > 700) { freezes.push({ t: n, ms: d }); if (freezes.length > 100) freezes.shift(); } }, 200);
 
   // --- Mode sans délai : uniquement pendant qu'un jeu tourne, tout est remis ensuite
-  const CIBLE_LAT = { nagle: 'pose', dvr: 'off', gamemode: 'on', cpumin: 'max' }, SVC = ['wuauserv', 'DoSvc', 'BITS', 'WSearch', 'DiagTrack']; // SysMain retiré : le couper ralentit le chargement des jeux
+  const CIBLE_LAT = { dvr: 'off', gamemode: 'on', cpumin: 'max' }, SVC = ['wuauserv', 'DoSvc', 'BITS', 'WSearch', 'DiagTrack']; // SysMain retiré : le couper ralentit le chargement des jeux
 
   // Réglages du système pour les jeux (priorité du jeu pour Windows, réseau non bridé, Wi-Fi sans économie d'énergie). Valeurs d'origine sauvegardées puis remises.
   const SP = 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile', GT = SP + '\\Tasks\\Games';
@@ -50,9 +50,8 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     for (const [p, n, t, v] of REG) { const o = await rd(p, n); if (norm(o) === norm(v)) continue; L.push({ p, n, t, o }); await wr(p, n, t, v); if (norm(await rd(p, n)) === norm(v)) ok++; }
     const pw = []; for (const [k, sub, st, v] of PW) { const o = await pwLire(sub, st); if (o !== null && o !== v) { pw.push({ k, sub, st, o }); await pwEcrire(sub, st, v); if ((await pwLire(sub, st)) === v) ok++; } }
     if (pw.length) await ps('powercfg /setactive SCHEME_CURRENT');
-    // Fusion des paquets réseau (RSC) : coupée pendant le jeu = moins de latence réseau
-    let rsc = null; const r1 = await ps('(Get-NetOffloadGlobalSetting -EA SilentlyContinue).ReceiveSegmentCoalescing');
-    if (/^Enabled$/i.test(r1.out)) { await ps('Set-NetOffloadGlobalSetting -ReceiveSegmentCoalescing Disabled -EA SilentlyContinue'); if (/^Disabled$/i.test((await ps('(Get-NetOffloadGlobalSetting).ReceiveSegmentCoalescing')).out)) { rsc = 'Enabled'; ok++; } }
+    // Réseau : Nagle et la fusion des paquets (RSC) ne sont plus touchés (gain nul sur les jeux en UDP, et risque de coupures)
+    const rsc = null;
     // Le jeu utilise la carte graphique puissante (utile sur PC avec 2 cartes graphiques)
     let gpu = null; const g = GAMES.find(x => x.nom === s.jeu);
     if (g) { const pth = (await ps(`(Get-Process -Name '${g.proc.split('|')[0].replace('*', '')}' -EA SilentlyContinue|Select-Object -First 1).Path`)).out.trim();

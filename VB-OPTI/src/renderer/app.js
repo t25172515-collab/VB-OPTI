@@ -6,7 +6,7 @@ let NAVID = 0;
 const LECT = new Set(['grInfo', 'grPlan', 'majInfo', 'etat', 'jeux', 'jeuxInfo', 'scan', 'scanEtape', 'scanEtapes', 'diagnostic', 'sante', 'materiel', 'programmes', 'processus', 'boite', 'demarrageListe', 'dnsEtat', 'dnsBench', 'disqueTaille', 'disqueDossiers', 'dlListe', 'parties', 'freezes', 'fpsGet', 'ovGet', 'inputlag', 'infos', 'ventilateurs', 'ventEtat', 'suiviEtat', 'analyses']);
 // Pages instantanées : pour les lectures qui changent rarement, on affiche tout de suite la dernière valeur connue
 // et on relit en arrière-plan ; si Windows donne autre chose, la page se met à jour toute seule. Toute modification vide ce cache.
-const SWR = new Set(['etat', 'jeux', 'jeuxInfo', 'grInfo', 'parties', 'fpsGet', 'ovGet', 'demarrageListe']), CACHE = {}, NOCLEAR = new Set(['compte', 'live', 'win', 'ping', 'temps', 'latence', 'prenom', 'jeuxIcones', 'consent', 'init', 'prefsGet', 'autotest', 'jsErreur', 'vbFluidite']); let PAGE = 'dash';
+const SWR = new Set(['etat', 'jeux', 'jeuxInfo', 'grInfo', 'parties', 'fpsGet', 'ovGet', 'demarrageListe']), CACHE = {}, NOCLEAR = new Set(['machine', 'compte', 'live', 'win', 'ping', 'temps', 'latence', 'prenom', 'jeuxIcones', 'consent', 'init', 'prefsGet', 'autotest', 'jsErreur', 'vbFluidite']); let PAGE = 'dash';
 const erreur = (titre, detail) => { const d = String(detail || 'Erreur inconnue').replace(/^Error invoking remote method 'api': (Error: )?/, '');
   return modal('⚠ ' + E(titre), `<p>${E(d)}</p><p class="mut">Rien n'a été cassé : les réglages déjà appliqués restent annulables dans « Historique ».</p><p><button class="b2" id="ce">📋 Copier l'erreur</button></p>`, 'OK', '');
   const b = document.getElementById('ce'); if (b) b.onclick = () => { try { navigator.clipboard.writeText('VB OPTI ' + titre + ' : ' + d); b.textContent = '✔ Copié'; } catch {} }; };
@@ -23,7 +23,7 @@ const api = (n, a) => {
 };
 const SKEL = '<div class="sk" style="width:35%;height:28px"></div><div class="sk" style="width:60%"></div><div class="sk" style="width:100%;height:120px;border-radius:16px"></div><div class="sk" style="width:100%;height:120px;border-radius:16px"></div>';
 const NAV = [['H', 'ESSENTIEL'], ['dash', 'Tableau de bord'], ['scan', 'Analyse du PC'], ['bios', 'BIOS'], ['jeux', 'Mes jeux'], ['graph', 'Graphismes des jeux'], ['smart', 'Réglages Windows'], ['fps', 'FPS boost'], ['temp', 'Nettoyage'], ['sante', 'Santé du PC'],
-  ['H', 'PLUS'], ['analyse', 'Après la partie'], ['vent', 'Ventilateurs'], ['demarrage', 'Démarrage'], ['reseau', 'Réseau'], ['overlay', 'Overlay FPS'], ['freeze', 'Micro-freezes'], ['sauv', 'Sauvegarde et partage'], ['histo', 'Historique'], ['maj', 'Mises à jour'], ['infos', 'Paramètres']];
+  ['H', 'PLUS'], ['analyse', 'Après la partie'], ['vent', 'Ventilateurs'], ['radeon', 'Pilote graphique'], ['demarrage', 'Démarrage'], ['reseau', 'Réseau'], ['overlay', 'Overlay FPS'], ['freeze', 'Micro-freezes'], ['sauv', 'Sauvegarde et partage'], ['histo', 'Historique'], ['maj', 'Mises à jour'], ['infos', 'Paramètres']];
 const OPT = {
   power: { t: "Plan d'alimentation", o: [['eco', "Économie d'énergie"], ['equilibre', 'Équilibré'], ['perf', 'Performances élevées'], ['ultime', 'Performances ultimes']] },
   gamemode: { t: 'Mode Jeu Windows', o: [['on', 'Activé'], ['off', 'Désactivé']] },
@@ -68,6 +68,7 @@ const MIC = {
   demarrage: '<path d="M12 3v8"/><path d="M6.3 7.5a8 8 0 1 0 11.4 0"/>', reseau: '<path d="M3 9a14 14 0 0 1 18 0M6 12.5a9.5 9.5 0 0 1 12 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r="1"/>',
   overlay: '<circle cx="12" cy="13" r="7"/><path d="M12 13l3-3M10 3h4"/>', freeze: '<path d="M12 3v18M4.5 7.5l15 9M19.5 7.5l-15 9"/>', sauv: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/>',
   histo: '<path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4M12 8v4l3 2"/>', verif: '<path d="M5 12.5l4.5 4.5L19 7.5"/>', maj: '<path d="M20 11a8 8 0 0 0-14-4M4 4v4h4M4 13a8 8 0 0 0 14 4M20 20v-4h-4"/>',
+  radeon: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   infos: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'
 };
 const icone = k => MIC[k] ? `<i class="mi"><svg viewBox="0 0 24 24">${MIC[k]}</svg></i>` : '';

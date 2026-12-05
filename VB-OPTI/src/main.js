@@ -109,6 +109,7 @@ const GAMES = [
   { nom: 'Fortnite', desc: 'Réglages Windows + priorité en jeu.', p: ['C:\\Program Files\\Epic Games\\Fortnite'], proc: 'FortniteClient-Win64-Shipping', caches: [] }];
 const detecte = (g) => g.p.some(x => fs.existsSync(x));
 const mesure = async () => { const [m, c, t] = await Promise.all([si.mem(), si.currentLoad(), R.etatComplet(true)]); return { ram: m.active, proc: t.nproc, cpu: Math.round(c.currentLoad) }; };
+const adapte = () => { const M = API.machineCache && API.machineCache(); if (M) CIBLE.power = M.portable ? 'perf' : 'ultime'; return M; }; // portable : plan « Performances élevées » (pas ultime) pour ménager la batterie
 const API = {
   win: (a) => { if (a === 'min') win.minimize(); if (a === 'max') win.isMaximized() ? win.unmaximize() : win.maximize(); if (a === 'close') { if ((store.get('prefs') || {}).tray && !quitting) win.hide(); else app.quit(); } },
   async init() {
@@ -161,11 +162,12 @@ const API = {
     liveCache = { t: Date.now(), v: { cpu: Math.round(c.currentLoad), ram: Math.round(m.active / m.total * 100), gpu: gpuCache.v } }; return liveCache.v;
   },
   async etat() {
+    adapte();
     const [{ e }, disques] = await Promise.all([R.etatComplet(), si.fsSize().catch(() => [])]), h = store.get('hist') || [], der = [];
     for (const k in e) { const l = [...h].reverse().find(x => x.k === k); if (l && l.apres !== e[k]) der.push({ k, v: l.apres }); }
     // Chaque critère a un poids ; k/v = réglage à changer pour le corriger, page = page où le corriger à la main
     const C = [
-      { l: 'PC en mode haute performance', ok: ['perf', 'ultime'].includes(e.power), w: 25, k: 'power', v: 'ultime' },
+      { l: 'PC en mode haute performance', ok: ['perf', 'ultime'].includes(e.power), w: 25, k: 'power', v: CIBLE.power },
       { l: 'Mode Jeu de Windows activé', ok: e.gamemode === 'on', w: 10, k: 'gamemode', v: 'on' },
       { l: 'Enregistrement vidéo en fond coupé', ok: e.dvr === 'off', w: 10, k: 'dvr', v: 'off' },
       { l: 'Windows plus léger (effets réduits)', ok: e.visual === 'perf', w: 5, k: 'visual', v: 'perf' },
@@ -190,7 +192,7 @@ const API = {
   },
   appliquer: ({ k, v }) => R.appliquer(k, v, 'manuel'),
   async reappliquer(l) { let ok = true; for (const x of l) if (!await R.appliquer(x.k, x.v, 'reapply')) ok = false; return ok; },
-  async plan() { const e = await R.etat(); return Object.entries(CIBLE).filter(([k, v]) => e[k] !== v).map(([k, v]) => ({ k, de: e[k], a: v })); },
+  async plan() { adapte(); const e = await R.etat(); return Object.entries(CIBLE).filter(([k, v]) => e[k] !== v).map(([k, v]) => ({ k, de: e[k], a: v })); },
   async optimiser() {
     const p = await API.plan(); let pr = !!store.get('pr');
     if (simu.actif()) { p.forEach(x => simu.note(`${x.k} : ${x.de} → ${x.a}`)); return { n: p.length, pr: true, simu: true }; }
@@ -341,7 +343,7 @@ app.whenReady().then(() => {
   setTimeout(async () => { try { const p = store.get('prefs') || {}; if (!p.majAuto || !p.depot) return; const r = await API.majVerif(); if (r && r.neuf && Notification.isSupported()) new Notification({ title: 'VB OPTI', body: 'Version ' + r.v + ' disponible : ouvre « Mises à jour ».', icon: ICONE_NOTIF }).show(); } catch {} }, 25000);
   setInterval(ovTick, 1500); ovAppliquer(ovCfg(), false);
   // Préchauffage : on lit les réglages et les icônes pendant que la fenêtre s'ouvre, pour que le tableau de bord soit prêt tout de suite
-  R.etatComplet(true).catch(() => {}); API.jeuxIcones().catch(() => {}); if (API.biosCache) API.biosCache();
+  R.etatComplet(true).catch(() => {}); API.jeuxIcones().catch(() => {}); if (API.biosCache) API.biosCache(); adapte();
   journal.ecrire(`Démarrage VB OPTI ${app.getVersion()} · Electron ${process.versions.electron} · Windows ${os.release()}`);
   // Téléchargements : uniquement ceux lancés par l'utilisateur, enregistrés dans « VB OPTI Downloads », jamais exécutés
   win.webContents.session.on('will-download', (e, item) => {

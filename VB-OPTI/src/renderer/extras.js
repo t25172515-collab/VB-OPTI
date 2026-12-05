@@ -114,8 +114,8 @@ P.vent = async () => {
     ${ve.lib ? '' : '<div class="row" style="justify-content:flex-start"><button class="b1" id="vi">Installer le lecteur de capteurs</button></div><p class="mut">Télécharge LibreHardwareMonitor (gratuit) depuis GitHub, seulement quand tu cliques. Lecture seule.</p>'}</div>`);
   if (ve.lib && l0.length) {
     const T = l0.filter(x => x.t === 'Temperature'), F = l0.filter(x => x.t === 'Fan'), cpu = Math.max(0, ...T.filter(x => /ryzen|core|ccd|tctl|package/i.test(x.n)).map(x => x.v)), gpu = Math.max(0, ...T.filter(x => /gpu|radeon|nvidia|geforce/i.test(x.n)).map(x => x.v)), cs = [];
-    if (cpu >= 85) cs.push(`Processeur à ${cpu} °C : trop chaud. Vérifie le ventilateur et la pompe, et la courbe « Smart Fan » du BIOS.`); else if (cpu >= 80) cs.push(`Processeur à ${cpu} °C : chaud. Un Ryzen 5000 monte vite en température : monte un peu les ventilateurs dans le BIOS.`);
-    if (gpu >= 85) cs.push(`Carte graphique à ${gpu} °C : trop chaude. Courbe de ventilateur plus agressive dans AMD Adrenalin (Performances → Réglage).`);
+    if (cpu >= 85) cs.push(`Processeur à ${cpu} °C : trop chaud. Vérifie le ventilateur (et la pompe si tu as un watercooling), et la courbe « Smart Fan » du BIOS.`); else if (cpu >= 80) cs.push(`Processeur à ${cpu} °C : chaud. Monte un peu la courbe des ventilateurs dans le BIOS.`);
+    if (gpu >= 85) cs.push(`Carte graphique à ${gpu} °C : trop chaude. Courbe de ventilateur plus agressive dans le logiciel de ta carte (Adrenalin, GeForce Experience ou MSI Afterburner).`);
     $('#vc3').innerHTML = `<div class="card"><b>Conseils</b><ul>${cs.length ? cs.map(t => `<li class="warn">${E(t)}</li>`).join('') : '<li class="ok">Tout est normal : températures et ventilateurs corrects.</li>'}</ul></div>`;
     let enCours = false; const maj = async () => { if (enCours || document.hidden || !$('#vz')) return; enCours = true; try { const n = await window.vb.api('ventilateurs'); if ($('#vz') && n.length) $('#vz').innerHTML = dessiner(n); } catch {} enCours = false; };
     clearInterval(timer); timer = setInterval(maj, 6000); // se rafraîchit tout seul tant que la page est ouverte

@@ -3,7 +3,7 @@ const { exec } = require('child_process');
 const os = require('os');
 const fs = require('fs'), { spawn, execFile } = require('child_process');
 const simu = require('./simu'), journal = require('./journal');
-const MAT = { t: 0, v: null }, BD = { t: 0, v: null, p: null };
+const MC = { v: null, p: null }, MAT = { t: 0, v: null }, BD = { t: 0, v: null, p: null };
 module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify }) => {
   const esc = (s) => String(s).replace(/'/g, "''");
   const J = async (cmd) => { const r = await ps(cmd); if (!r.out) return []; try { const v = JSON.parse(r.out); return Array.isArray(v) ? v : [v]; } catch { return []; } };
@@ -83,7 +83,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   async function latenceStart(s) {
     s.lat = { avant: {}, svc: [], prio: false };
     for (const [k, v] of Object.entries(CIBLE_LAT)) { const a = await R.lire(k); if (a !== v) { s.lat.avant[k] = a; await R.appliquer(k, v, 'latence'); } }
-    if (s.power === null) { const a = await R.lire('power'); if (a !== 'ultime') { s.power = a; await R.appliquer('power', 'ultime', 'latence'); } }
+    if (s.power === null) { const a = await R.lire('power'); const cib = (MC.v && MC.v.portable) ? 'perf' : 'ultime'; if (a !== 'ultime' && a !== cib) { s.power = a; await R.appliquer('power', cib, 'latence'); } }
     await sysStart(s);
     await ps('ipconfig /flushdns');
     for (const n of SVC) { const r = await ps(`(Get-Service -Name '${n}' -EA SilentlyContinue).Status`); if (r.out === 'Running') { await ps(`Stop-Service -Name '${n}' -Force -EA SilentlyContinue`); s.lat.svc.push(n); } }
@@ -324,6 +324,19 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       const rem = []; if (cpu + 25 < gp) rem.push('Ton processeur est plus faible que ta carte graphique : il peut la freiner dans les jeux lourds.'); if (gp + 25 < cpu) rem.push('Ta carte graphique est plus faible que ton processeur : c\'est elle qui limite les FPS.'); if (rm < 55) rem.push('Peu de mémoire ou mémoire lente : 16 Go en double canal est le minimum conseillé.'); if (dq < 60) rem.push('Un SSD accélère nettement le chargement des jeux.');
       return { global: gl, label: lab(gl), parts: [['Processeur', c.nom || 'n/d', cpu, lab(cpu)], ['Carte graphique', gn || 'n/d', cl(gp), lab(gp)], ['Mémoire', go + ' Go' + (vit ? ' · ' + vit + ' MHz' : ''), rm, lab(rm)], ['Stockage', nv ? 'SSD NVMe' : ssd ? 'SSD' : dk ? 'Disque dur' : 'n/d', dq, lab(dq)]], jeux: [jeu('VALORANT', 20), jeu('Fortnite (1080p, élevé)', 55), jeu('GTA V / FiveM', 50)], remarques: rem };
     },
+    async machine() { // profil de CETTE machine : marque du processeur / de la carte graphique, portable ou fixe, Windows 10/11
+      if (MC.v) return MC.v;
+      const [m, ch] = await Promise.all([API.materiel(), ps(`$c=@((Get-CimInstance Win32_SystemEnclosure -EA SilentlyContinue).ChassisTypes);$b=@(Get-CimInstance Win32_Battery -EA SilentlyContinue).Count;[pscustomobject]@{c=$c;b=$b}|ConvertTo-Json -Compress`).then(r => { try { return JSON.parse(r.out); } catch { return {}; } })]);
+      const cn = (m.cpu && m.cpu.nom) || '', gl = (m.gpu || []).map(x => x.nom || '').filter(x => !/basic|remote|virtual|parsec|meta/i.test(x));
+      const ded = gl.find(x => /nvidia|geforce|rtx|gtx|quadro|radeon\s*(rx|pro)|\barc\b/i.test(x)), gn = ded || gl[0] || '';
+      const cpuV = /amd|ryzen|athlon/i.test(cn) ? 'amd' : /intel|core|pentium|celeron/i.test(cn) ? 'intel' : 'autre';
+      const gpuV = /nvidia|geforce|rtx|gtx|quadro/i.test(gn) ? 'nvidia' : /radeon|amd/i.test(gn) ? 'amd' : /intel|uhd|iris|arc/i.test(gn) ? 'intel' : 'autre';
+      const types = [].concat(ch.c || []), portable = types.some(t => [8, 9, 10, 11, 14, 30, 31, 32].includes(t)) || (ch.b || 0) > 0;
+      const bld = parseInt(String(os.release()).split('.')[2], 10) || 0;
+      return (MC.v = { cpu: cn, cpuV, gpu: gn, gpuV, hybride: !!ded && gl.length > 1, portable, win11: bld >= 22000, ramGo: (m.ram || []).reduce((a, r) => a + (r.go || 0), 0), carte: (m.bios && m.bios.carte) || '', fab: (m.bios && m.bios.fab) || '' });
+    },
+    machineCache() { if (!MC.v && !MC.p) MC.p = API.machine().catch(() => {}).finally(() => { MC.p = null; }); return MC.v; },
+    biosSupport() { const c = MC.v && MC.v.carte || (MAT.v && MAT.v.bios && MAT.v.bios.carte) || ''; shell.openExternal('https://www.google.com/search?q=' + encodeURIComponent((c || 'carte mère') + ' BIOS support téléchargement')); return true; },
     biosCache() { // dernier diagnostic BIOS connu (relu en arrière-plan au plus toutes les 5 min)
       if (!BD.v || Date.now() - BD.t > 300000) { if (!BD.p) BD.p = API.biosDiag().then(v => { BD.v = v; BD.t = Date.now(); }).catch(() => {}).finally(() => { BD.p = null; }); }
       return BD.v;
@@ -344,7 +357,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       add(age == null ? 'info' : age > 730 ? 'warn' : 'ok', 'Version du BIOS', (b.fab || '') + ' ' + (b.ver || '?') + (b.date ? ' du ' + b.date + (age > 730 ? ' : plus de 2 ans, regarde s\'il existe une mise à jour stable.' : ' : récent.') : ''));
       return { carte: b.carte || '', ver: (b.fab || '') + ' ' + (b.ver || ''), date: b.date || '', items: D };
     },
-    ouvrir(k) { const u = { biosMsi: 'https://www.msi.com/Motherboard/MPG-B550-GAMING-PLUS/support#bios', pilotes: 'https://www.amd.com/fr/support', presentmon: 'https://github.com/GameTechDev/PresentMon/releases' }[k]; if (u) shell.openExternal(u); return !!u; },
+    ouvrir(k) { const u = { pilotes: 'https://www.amd.com/fr/support', pilotesNvidia: 'https://www.nvidia.com/fr-fr/drivers/', pilotesIntel: 'https://www.intel.fr/content/www/fr/fr/download-center/home.html', presentmon: 'https://github.com/GameTechDev/PresentMon/releases' }[k]; if (u) shell.openExternal(u); return !!u; },
     fpsGet: () => ({ ...FL(), apps: APPS, jeux: GAMES.map(g => g.nom) }),
     fpsSet(p) {
       const c = { ...FL() };

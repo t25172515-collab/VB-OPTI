@@ -1,6 +1,6 @@
 {
   "name": "vb-opti",
-  "version": "2.13.6",
+  "version": "1.0.0",
   "description": "VB OPTI - Optimiseur PC gaming",
   "main": "src/main.js",
   "author": "VB OPTI",

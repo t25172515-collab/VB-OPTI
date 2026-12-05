@@ -17,7 +17,15 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   let CFG = null;
   const FL = () => CFG || (CFG = Object.assign({ actif: false, suivi: false, freeze: false, lat: false, conc: false, alerte: false, stream: false, seuil: 85, ferme: [], profils: {} }, store.get('fps') || {}));
   const freezes = []; let last = Date.now();
-  setInterval(() => { const n = Date.now(), d = n - last; last = n; if (FL().freeze && d > 700) { freezes.push({ t: n, ms: d }); if (freezes.length > 100) freezes.shift(); } }, 200);
+  let stallProc = null, stallEnCours = false;
+  // Détection des micro-blocages : le noyau natif (fil très prioritaire) repère tout blocage du PC > 40 ms ; sans noyau, ancienne méthode (blocages > 0,7 s de VB OPTI)
+  const stallMaj = async () => { if (stallEnCours) return; stallEnCours = true;
+    try {
+      if (FL().freeze && !stallProc) { stallProc = await core.stall(e => { if (!e || !Number.isFinite(e.ms)) return; freezes.push({ t: e.t || Date.now(), ms: e.ms, cpu: e.cpu, ram: e.ram, top: String(e.top || ''), tp: e.tp, jeu: cur ? cur.jeu : null }); if (freezes.length > 300) freezes.shift(); }, () => { stallProc = null; }, 40); }
+      else if (!FL().freeze && stallProc) { stallProc.stop(); stallProc = null; }
+    } catch {} stallEnCours = false; };
+  setTimeout(stallMaj, 4000);
+  setInterval(() => { const n = Date.now(), d = n - last; last = n; if (FL().freeze && !stallProc && d > 700) { freezes.push({ t: n, ms: d }); if (freezes.length > 100) freezes.shift(); } }, 200);
 
   // --- Mode sans délai : uniquement pendant qu'un jeu tourne, tout est remis ensuite
   const CIBLE_LAT = { nagle: 'pose', dvr: 'off', gamemode: 'on', cpumin: 'max' }, SVC = ['wuauserv', 'DoSvc', 'BITS', 'WSearch', 'DiagTrack']; // SysMain retiré : le couper ralentit le chargement des jeux
@@ -117,7 +125,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     if (cpuHaut >= 20) causes.push(`Processeur saturé (≥ 95 %) pendant ${cpuHaut} % de la partie : ferme les applications en fond, baisse la distance d'affichage et la population dans les graphismes.`);
     if (ramHaut >= 10 || ramMax >= 95) causes.push(`Mémoire presque pleine (pic ${ramMax} %) : ferme le navigateur et Discord pendant le jeu, ou ajoute de la RAM.`);
     if (s.tmax && s.tmax >= seuil) causes.push(`Chauffe élevée (pic ${s.tmax} °C) : vérifie la ventilation du boîtier et la courbe des ventilateurs (page Ventilateurs).`);
-    if (fr.length >= 3) causes.push(`${fr.length} micro-blocages du PC (le plus long ${Math.round(frMax)} ms) : souvent le disque, un antivirus ou un pilote. Page Micro-freezes.`);
+    if (fr.length >= 3) { const cnt = {}; fr.forEach(f => { if (f.top) cnt[f.top] = (cnt[f.top] || 0) + 1; }); const sus = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]; causes.push(`${fr.length} micro-blocages du PC (le plus long ${Math.round(frMax)} ms)${sus ? ', surtout quand « ' + sus[0] + ' » travaillait' : ''} : souvent le disque, un antivirus ou un pilote. Page Micro-freezes.`); }
     if (!causes.length) causes.push(c.freeze ? "Rien d'anormal côté PC : si ça ramait, c'est surtout " + (/fivem/i.test(s.jeu) ? 'le serveur (FiveM)' : 'les serveurs du jeu ou ta connexion') + " ou le jeu lui-même." : "Rien d'anormal côté PC. Active la détection des micro-freezes (page Micro-freezes) pour une analyse plus complète.");
     const an = { jeu: s.jeu, debut: s.debut, fin, cpuMoy, cpuMax, ramMax, tmax: s.tmax || null, freezes: fr.length, causes, resume: causes[0].slice(0, 110) };
     const l = store.get('analyses') || []; l.push(an); store.set('analyses', l.slice(-20)); return an;
@@ -382,7 +390,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       if (Number.isFinite(p.seuil)) c.seuil = Math.max(60, Math.min(100, Math.round(p.seuil)));
       if (Array.isArray(p.ferme)) c.ferme = p.ferme.filter(x => APPS.includes(x));
       if (p.profils && typeof p.profils === 'object') { const o = {}; for (const g of GAMES) { const x = p.profils[g.nom]; if (x) o[g.nom] = { power: ['', 'perf', 'ultime'].includes(x.power) ? x.power : '', fermer: !!x.fermer }; } c.profils = o; }
-      CFG = c; store.set('fps', c); return true;
+      CFG = c; store.set('fps', c); stallMaj(); return true;
     },
     parties: () => store.get('parties') || [],
     analyses: () => store.get('analyses') || [],
@@ -392,6 +400,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       return { cur: cur ? { jeu: cur.jeu, debut: cur.debut } : null, surveilles: GAMES.map(g => g.nom), vus: [...new Set(names.filter(n => GAMES.some(x => GAMES.match(x, n))))].slice(0, 6), actif: !!FL().suivi };
     },
     freezes: () => freezes,
+    freezesEtat: () => ({ natif: !!stallProc }),
     demarrageListe: demLst,
     // Renvoie true si Windows a pris le changement, sinon un texte qui explique pourquoi
     async demarrageSet({ h, n, on }) {

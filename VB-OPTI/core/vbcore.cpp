@@ -1,5 +1,5 @@
 // VB OPTI - noyau natif (C++). Petit programme appelé par l'application : rapide, sans PowerShell.
-// Commandes : ver | procs | prio <classe> <nom>... | fond --bas <nom>... --haut <nom>... | setprio <pid> <classe> | kill <nom> | regget <clé> <nom> | regset <clé> <nom> <nombre> | regdel <clé> <nom>
+// Commandes : ver | procs | prio <classe> <nom>... | fond --bas <nom>... --haut <nom>... | setprio <pid> <classe> | kill <nom> | stall [seuil_ms] | regget <clé> <nom> | regset <clé> <nom> <nombre> | regdel <clé> <nom>
 //             size <dossier>... | clean <dossier>...
 // Règles de sécurité : jamais de réseau, jamais d'écriture ailleurs que dans le registre demandé,
 // et « clean » refuse les dossiers système / racines / chemins avec « .. ».
@@ -14,6 +14,7 @@
 #include <shellapi.h>
 #include <tlhelp32.h>
 #include <psapi.h>
+#include <mmsystem.h>
 #include <string>
 #include <vector>
 #include <cstdio>
@@ -329,6 +330,82 @@ static int killCmd(const std::vector<W>& a) {
   return 0;
 }
 
+// ---------- Détecteur de micro-blocages du PC (« stall ») ----------
+// Un fil très prioritaire dort 5 ms en boucle et mesure son réveil : si Windows le réveille en retard de plus que le seuil,
+// c'est que TOUT le PC a eu un blocage (pilote, disque, processeur saturé...). Chaque blocage est écrit en une ligne JSON.
+// Un 2e fil, peu prioritaire, regarde toutes les 2 s quel processus a utilisé le plus de processeur (suspect probable).
+static CRITICAL_SECTION g_cs;
+static char g_top[96] = "";
+static int g_topPct = 0, g_cpuPct = 0;
+static volatile bool g_stop = false;
+
+static ULONGLONG ft(const FILETIME& f) { return ((ULONGLONG)f.dwHighDateTime << 32) | f.dwLowDateTime; }
+static DWORD WINAPI suspect(LPVOID) {
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+  struct P { DWORD pid; ULONGLONG t; };
+  std::vector<P> avant; ULONGLONG k0 = 0, u0 = 0, i0 = 0; bool init = false;
+  while (!g_stop) {
+    FILETIME fi, fk, fu; GetSystemTimes(&fi, &fk, &fu);
+    ULONGLONG ki = ft(fk), ui = ft(fu), ii = ft(fi);
+    std::vector<P> maintenant; std::vector<W> noms;
+    HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (s != INVALID_HANDLE_VALUE) {
+      PROCESSENTRY32W e; e.dwSize = sizeof(e);
+      if (Process32FirstW(s, &e)) do {
+        if (e.th32ProcessID == 0) continue;
+        HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID);
+        if (!h) continue;
+        FILETIME c, x, k, u;
+        if (GetProcessTimes(h, &c, &x, &k, &u)) { maintenant.push_back({ e.th32ProcessID, ft(k) + ft(u) }); noms.push_back(baseNom(e.szExeFile)); }
+        CloseHandle(h);
+      } while (Process32NextW(s, &e));
+      CloseHandle(s);
+    }
+    if (init) {
+      ULONGLONG total = (ki - k0) + (ui - u0), repos = ii - i0; // k inclut le repos
+      int cpu = total ? (int)(100 - (repos * 100 / total)) : 0; if (cpu < 0) cpu = 0; if (cpu > 100) cpu = 100;
+      ULONGLONG best = 0; size_t bi = (size_t)-1;
+      for (size_t i = 0; i < maintenant.size(); i++) for (auto& o : avant) if (o.pid == maintenant[i].pid) {
+        ULONGLONG d = maintenant[i].t - o.t; if (d > best) { best = d; bi = i; } break; }
+      EnterCriticalSection(&g_cs);
+      g_cpuPct = cpu;
+      if (bi != (size_t)-1 && total) { std::string n = u8(noms[bi]); strncpy(g_top, n.c_str(), sizeof(g_top) - 1); g_top[sizeof(g_top) - 1] = 0; g_topPct = (int)(best * 100 / total); } else { g_top[0] = 0; g_topPct = 0; }
+      LeaveCriticalSection(&g_cs);
+    }
+    avant = maintenant; k0 = ki; u0 = ui; i0 = ii; init = true;
+    for (int i = 0; i < 20 && !g_stop; i++) Sleep(100);
+  }
+  return 0;
+}
+static std::string jsonEsc(const char* s) { std::string o; for (; *s; s++) { if (*s == '"' || *s == '\\') o += '\\'; if ((unsigned char)*s >= 32) o += *s; } return o; }
+static int stallCmd(const std::vector<W>& a) {
+  double seuil = 40; if (!a.empty()) { double v = wcstod(a[0].c_str(), nullptr); if (v >= 15 && v <= 2000) seuil = v; }
+  InitializeCriticalSection(&g_cs);
+  timeBeginPeriod(1);
+  HANDLE th = CreateThread(nullptr, 0, suspect, nullptr, 0, nullptr);
+  SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+  LARGE_INTEGER f, t0, t1; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0);
+  HANDLE in = GetStdHandle(STD_INPUT_HANDLE); int tour = 0;
+  for (;;) {
+    Sleep(5);
+    QueryPerformanceCounter(&t1);
+    double ms = (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)f.QuadPart - 5.0; t0 = t1;
+    if (ms > seuil) {
+      MEMORYSTATUSEX m; m.dwLength = sizeof(m); GlobalMemoryStatusEx(&m);
+      char top[96]; int tp, cpu; EnterCriticalSection(&g_cs); strcpy(top, g_top); tp = g_topPct; cpu = g_cpuPct; LeaveCriticalSection(&g_cs);
+      FILETIME now; GetSystemTimeAsFileTime(&now); unsigned long long unix_ms = (ft(now) - 116444736000000000ULL) / 10000ULL;
+      char buf[320]; snprintf(buf, sizeof(buf), "{\"t\":%llu,\"ms\":%d,\"cpu\":%d,\"ram\":%d,\"top\":\"%s\",\"tp\":%d}\n", unix_ms, (int)ms, cpu, (int)m.dwMemoryLoad, jsonEsc(top).c_str(), tp);
+      out(buf);
+    }
+    if (++tour >= 200) { // ~1 s : si l'application qui nous a lancés est fermée, on s'arrête
+      tour = 0; DWORD n = 0;
+      if (in && in != INVALID_HANDLE_VALUE && GetFileType(in) == FILE_TYPE_PIPE && !PeekNamedPipe(in, nullptr, 0, nullptr, &n, nullptr)) break;
+    }
+  }
+  g_stop = true; WaitForSingleObject(th, 3000); timeEndPeriod(1);
+  return 0;
+}
+
 int main() {
   int argc = 0;
   LPWSTR* av = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -337,7 +414,7 @@ int main() {
   std::vector<W> a;
   for (int i = 2; i < argc; i++) a.push_back(av[i]);
   int r = 1;
-  if (c == L"ver") { out("vbcore 2"); r = 0; }
+  if (c == L"ver") { out("vbcore 3"); r = 0; }
   else if (c == L"procs") r = procs();
   else if (c == L"regget" && a.size() == 2) r = regget(a[0], a[1]);
   else if (c == L"regset" && a.size() == 3) r = regset(a[0], a[1], a[2]);
@@ -346,6 +423,7 @@ int main() {
   else if (c == L"fond") r = fondCmd(a);
   else if (c == L"setprio") r = setPrioCmd(a);
   else if (c == L"kill") r = killCmd(a);
+  else if (c == L"stall") r = stallCmd(a);
   else if (c == L"size") r = sizeCmd(a);
   else if (c == L"clean") r = cleanCmd(a);
   else err("commande inconnue");

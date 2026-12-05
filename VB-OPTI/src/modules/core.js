@@ -53,3 +53,12 @@ exports.fond = async (bas, haut) => { if (![...bas, ...haut].every(nomOk)) retur
 exports.setprio = async (pid, classe) => { if (!Number.isInteger(pid) || !/^[A-Za-z]+$/.test(classe)) return null; const o = await run(['setprio', String(pid), classe]); return o === null ? null : true; };
 const PROT = /^(system|idle|registry|smss|csrss|wininit|winlogon|lsass|services|svchost|dwm|explorer|fontdrvhost|msmpeng)$/i;
 exports.kill = async (nom) => { if (!/^[\w.-]+$/.test(String(nom))) return null; if (PROT.test(String(nom).replace(/\.exe$/i, ''))) return ""; /* processus Windows : jamais fermés */ const o = await run(['kill', nom]); return o === null ? null : o.trim(); };
+// ---- Détecteur de micro-blocages : le noyau tourne en continu et écrit une ligne JSON à chaque blocage du PC ----
+const { spawn } = require('child_process');
+exports.stall = async (cb, surExit, seuil) => {
+  if (!(await pret())) return null; const p = chemin(); if (!p) return null;
+  let cp; try { cp = spawn(p, ['stall', String(seuil || 40)], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); } catch { return null; }
+  let buf = ''; cp.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); try { cb(JSON.parse(l)); } catch {} } });
+  cp.on('error', () => { if (surExit) surExit(); }); cp.on('exit', () => { if (surExit) surExit(); });
+  return { stop() { try { cp.stdin.end(); } catch {} try { cp.kill(); } catch {} } };
+};

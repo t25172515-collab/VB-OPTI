@@ -48,10 +48,28 @@ P.sante = async () => {
   $('#page').innerHTML = head('SURVEILLANCE', 'Santé du PC', 'Mise à jour toutes les 3 secondes.') + '<div id="sa"></div>'; await draw(); timer = setInterval(draw, 3000);
 };
 P.freeze = async () => {
-  const [c, f] = await Promise.all([api('fpsGet'), api('freezes')]);
-  $('#page').innerHTML = head('SURVEILLANCE', 'Micro-freezes', "Détecte les blocages de plus de 0,7 s du PC pendant que VB OPTI tourne. Indicatif : ça ne mesure pas les FPS d'un jeu.") +
-    `<div class="card"><label><input type="checkbox" id="fz" ${c.freeze ? 'checked' : ''}> <b>Activer la détection</b></label></div><div class="card"><ul>${[...f].reverse().map(x => `<li>${new Date(x.t).toLocaleTimeString('fr-BE')} — blocage de <b>${x.ms} ms</b></li>`).join('') || '<li class="mut">Aucun blocage détecté.</li>'}</ul></div>`;
-  $('#fz').onchange = e => api('fpsSet', { freeze: e.target.checked });
+  const [c, f, et] = await Promise.all([api('fpsGet'), api('freezes'), api('freezesEtat').catch(() => ({}))]);
+  const h = f.filter(x => x.t > Date.now() - 3600e3), max = h.reduce((a, x) => Math.max(a, x.ms), 0);
+  const sus = {}; h.forEach(x => { if (x.top) { const o = sus[x.top] || (sus[x.top] = { n: 0, cpu: 0 }); o.n++; o.cpu += x.cpu || 0; } });
+  const top = Object.entries(sus).sort((a, b) => b[1].n - a[1].n).slice(0, 3);
+  const cpuM = h.length ? Math.round(h.reduce((a, x) => a + (x.cpu || 0), 0) / h.length) : 0, ramM = h.length ? Math.round(h.reduce((a, x) => a + (x.ram || 0), 0) / h.length) : 0;
+  const conseils = !h.length ? [] : [
+    cpuM >= 85 ? 'Le processeur est presque saturé pendant les blocages : ferme les applications en fond (navigateur, Discord, lanceurs) ou active FPS Boost.' : '',
+    ramM >= 88 ? 'La mémoire est presque pleine : ferme des programmes ou baisse les textures du jeu.' : '',
+    cpuM < 85 && ramM < 88 ? "Le PC n'est pas saturé pendant les blocages : la cause est plutôt un pilote (carte graphique, réseau), le disque, ou un réglage du BIOS (fTPM, mode d'économie d'énergie). Vérifie la page BIOS et mets le pilote graphique à jour." : ''].filter(Boolean);
+  $('#page').innerHTML = head('SURVEILLANCE', 'Micro-freezes', "Repère les blocages de tout le PC de plus de 40 ms (pilote, disque, processeur saturé), même pendant un jeu, et dit qui travaillait à ce moment-là. Indicatif : ça ne mesure pas les FPS.") +
+    `<div class="card"><label><input type="checkbox" id="fz" ${c.freeze ? 'checked' : ''}> <b>Activer la détection</b></label>
+      <p class="mut">${!c.freeze ? 'Désactivée.' : et && et.natif ? '✔ Détecteur actif (noyau natif) : surveille en continu, sans toucher à tes jeux.' : 'Détecteur de base (blocages de plus de 0,7 s). Le noyau natif n\'est pas actif : mise à jour ou réinstallation de VB OPTI recommandée.'}</p></div>
+    ${h.length ? `<div class="card"><b>Dernière heure : ${h.length} blocage${h.length > 1 ? 's' : ''}, le plus long ${Math.round(max)} ms</b>
+      ${top.length ? `<ul>${top.map(([n, o]) => `<li><b>${E(n)}</b> travaillait lors de ${o.n} blocage${o.n > 1 ? 's' : ''} <small class="mut">(processeur à ${Math.round(o.cpu / o.n)} % en moyenne)</small></li>`).join('')}</ul>` : ''}
+      ${conseils.map(t => `<p class="mut">→ ${E(t)}</p>`).join('')}</div>` : ''}
+    <div class="card"><b>Tout optimiser en un clic</b><p class="mut">Applique tous les réglages Windows recommandés pour le jeu (mode jeu, priorité, minuteur, effets visuels…). Un point de restauration est créé et tout reste réversible via l'Historique.</p><div class="row" style="justify-content:flex-start"><button class="b1" id="fo">Tout optimiser</button></div></div>
+    <div class="card"><ul>${[...f].reverse().slice(0, 60).map(x => `<li>${new Date(x.t).toLocaleTimeString('fr-BE')} — blocage de <b>${Math.round(x.ms)} ms</b>${x.cpu != null ? ` <small class="mut">· processeur ${x.cpu} % · mémoire ${x.ram} %${x.top ? ' · ' + E(x.top) : ''}${x.jeu ? ' · en jeu : ' + E(x.jeu) : ''}</small>` : ''}</li>`).join('') || '<li class="mut">Aucun blocage détecté.</li>'}</ul></div>`;
+  $('#fz').onchange = async e => { await api('fpsSet', { freeze: e.target.checked }); setTimeout(() => go('freeze'), 600); };
+  $('#fo').onclick = async () => {
+    const pl = await api('plan'); if (!pl.length) return modal('Déjà optimisé', '<p>Aucun changement nécessaire côté Windows. Si ça freeze encore, regarde les conseils ci-dessus ou la page BIOS.</p>', 'OK', '');
+    if (!await modal('Voici ce qui va être modifié', `<ul>${pl.map(x => `<li>${OPT[x.k].t} : ${lib(x.k, x.de)} → <b>${lib(x.k, x.a)}</b></li>`).join('')}</ul><p class="mut">Un point de restauration Windows sera créé. Tout est réversible via « Historique ».</p>`, 'Appliquer')) return;
+    const r = await api('optimiser'); await modal('Terminé', `<p>${r.simu ? 'Simulation : ' + r.n + ' réglage(s) auraient été appliqués.' : r.n + ' réglage(s) appliqué(s) et vérifié(s).'}${bad(r)}</p><p class="mut">Redémarre ton PC pour que tout soit pris en compte, puis rejoue et reviens voir cette page.</p>`, 'OK', ''); go('freeze'); };
 };
 P.reseau = async () => {
   const d = await api('dnsEtat');

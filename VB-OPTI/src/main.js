@@ -150,6 +150,9 @@ const dossierJeu = (g) => {
 };
 const detecte = (g) => !!dossierJeu(g);
 GAMES.det = detecte; GAMES.dir = dossierJeu;
+// Jeux ajoutés à la main (le .exe choisi par l'utilisateur) : gardés dans le stockage local
+const persoAjoute = (x) => { if (!x || !x.exe || GAMES.some(g => g.nom === x.nom)) return; GAMES.push({ nom: x.nom, perso: true, lancer: true, exe: x.exe, desc: 'Jeu ajouté par toi : réglages Windows + priorité en jeu.', p: [x.exe], proc: path.basename(x.exe).replace(/\.exe$/i, ''), caches: [] }); };
+try { for (const x of (store.get('jeuxPerso') || [])) persoAjoute(x); } catch {}
 const mesure = async () => { const [m, c, t] = await Promise.all([si.mem(), si.currentLoad(), R.etatComplet(true)]); return { ram: m.active, proc: t.nproc, cpu: Math.round(c.currentLoad) }; };
 const adapte = () => { const M = API.machineCache && API.machineCache(); if (M) CIBLE.power = M.portable ? 'perf' : 'ultime'; return M; }; // portable : plan « Performances élevées » (pas ultime) pour ménager la batterie
 const API = {
@@ -253,7 +256,18 @@ const API = {
   restaurer: () => R.restaurer(),
   scan: (k) => N.scan(k), vider: (k) => N.vider(k), ping: () => N.ping(),
   jeux: () => GAMES.filter(detecte).map(g => g.nom),
-  async jeuxInfo() { const run = await tasklist().catch(() => []); return GAMES.map(g => { const en = run.some(x => GAMES.match(g, x)); return { nom: g.nom, desc: g.desc, detecte: detecte(g) || en, enCours: en, base: !!g.base, lancer: !!g.lancer, caches: g.caches.map(([k, l]) => ({ k, l })) }; }); },
+  async jeuAjouter() {
+    const r = await dialog.showOpenDialog(win, { title: 'Choisis le .exe du jeu', filters: [{ name: 'Jeu (.exe)', extensions: ['exe'] }], properties: ['openFile'] });
+    if (r.canceled || !r.filePaths[0]) return { ok: false, annule: true };
+    const exe = r.filePaths[0], nom = path.basename(exe).replace(/\.exe$/i, '').replace(/[-_]?win64[-_]?shipping/i, '').replace(/[_-]+/g, ' ').trim() || 'Mon jeu';
+    if (/^[A-Za-z]:\\Windows\\/i.test(exe) || /^(explorer|svchost|cmd|powershell|conhost|vb[- ]?opti|electron|chrome|msedge|firefox|discord|steam|epicgameslauncher)\.exe$/i.test(path.basename(exe))) return { ok: false, t: "Ce programme n'est pas un jeu (programme Windows ou lanceur). Choisis le .exe du jeu lui-même." };
+    const l = store.get('jeuxPerso') || []; if (l.length >= 30) return { ok: false, t: 'Maximum 30 jeux ajoutés.' };
+    if (GAMES.some(g => GAMES.match(g, path.basename(exe)))) return { ok: false, t: 'Ce jeu est déjà reconnu par VB OPTI.' };
+    let n = nom, i = 2; while (GAMES.some(g => g.nom.toLowerCase() === n.toLowerCase())) n = nom + ' ' + i++;
+    const x = { nom: n, exe }; l.push(x); store.set('jeuxPerso', l); persoAjoute(x); icoCache = null; return { ok: true, nom: n };
+  },
+  jeuRetirer(nom) { const l = (store.get('jeuxPerso') || []).filter(x => x.nom !== nom); store.set('jeuxPerso', l); const i = GAMES.findIndex(g => g.nom === nom && g.perso); if (i >= 0) GAMES.splice(i, 1); icoCache = null; return true; },
+  async jeuxInfo() { const run = await tasklist().catch(() => []); return GAMES.map(g => { const en = run.some(x => GAMES.match(g, x)); return { nom: g.nom, desc: g.desc, detecte: detecte(g) || en, enCours: en, base: !!g.base, lancer: !!g.lancer, perso: !!g.perso, caches: g.caches.map(([k, l]) => ({ k, l })) }; }); },
   async boost({ caches }) {
     const av = await mesure(); let purge = 0;
     for (const k of caches) { purge += await N.scan(k); await N.vider(k); }
@@ -357,7 +371,7 @@ const API = {
     const cherche = (d, noms, n) => { if (n > 4) return null; let l = []; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { return null; }
       for (const e of l) if (e.isFile() && noms.includes(e.name.toLowerCase())) return d + '\\' + e.name;
       for (const e of l) if (e.isDirectory() && !/^(_redist|redist|engine|__installer|crashreport|easyanticheat|battleye)/i.test(e.name)) { const r = cherche(d + '\\' + e.name, noms, n + 1); if (r) return r; } return null; };
-    for (const g of GAMES) { if (o[g.nom] !== undefined) continue; o[g.nom] = null; try { const d = dossierJeu(g); if (!d) continue; const f = cherche(d, g.proc.toLowerCase().replace(/\*/g, '').split('|').map(x => x + '.exe'), 0); if (f) { const img = await app.getFileIcon(f, { size: 'large' }); if (!img.isEmpty()) o[g.nom] = img.toDataURL(); } } catch {} }
+    for (const g of GAMES) { if (o[g.nom] !== undefined) continue; o[g.nom] = null; try { const d = dossierJeu(g); if (!d) continue; const f = g.exe && fs.existsSync(g.exe) ? g.exe : cherche(d, g.proc.toLowerCase().replace(/\*/g, '').split('|').map(x => x + '.exe'), 0); if (f) { const img = await app.getFileIcon(f, { size: 'large' }); if (!img.isEmpty()) o[g.nom] = img.toDataURL(); } } catch {} }
     icoCache = o;
     return o;
   },
@@ -376,6 +390,16 @@ ipcMain.handle('api', async (e, n, a) => { try { return await API[n](a); } catch
 app.on('will-quit', () => { globalShortcut.unregisterAll(); pmStop(); });
 let nettoye = false; // à la fermeture : remet les réglages du mode sans délai / FPS boost
 app.on('before-quit', async (e) => { if (nettoye) return; e.preventDefault(); nettoye = true; try { await API.finJeu(); } catch {} app.quit(); });
+// Après une mise à jour : l'ancien installeur téléchargé n'est plus utile, on le supprime (seulement le fichier VB-OPTI-Setup*.exe de notre dossier)
+setTimeout(() => { try { const d = path.join(os.homedir(), 'Downloads', 'VB OPTI Downloads'); for (const f of fs.readdirSync(d)) if (/^VB-OPTI-Setup.*\.exe$/i.test(f)) fs.unlinkSync(path.join(d, f)); } catch {} }, 30000);
+// Nettoyage automatique (seulement si tu l'actives) : fichiers temporaires + cache navigateurs, jamais pendant un jeu ; une notification résume le résultat
+API.nettoAutoGet = () => ({ actif: false, jours: 14, dernier: 0, ...(store.get('nettoAuto') || {}) });
+API.nettoAutoSet = (p) => { const c = API.nettoAutoGet(); if (typeof p.actif === 'boolean') c.actif = p.actif; if ([7, 14, 30].includes(p.jours)) c.jours = p.jours; if (p.actif && !c.dernier) c.dernier = Date.now(); store.set('nettoAuto', c); return c; };
+const nettoAuto = async () => { try { const c = API.nettoAutoGet(); if (!c.actif || global.VB_JEU || Date.now() - c.dernier < c.jours * 864e5) return;
+  let t = 0; for (const k of ['temp', 'navigateurs']) { t += await N.scan(k); await N.vider(k); }
+  c.dernier = Date.now(); store.set('nettoAuto', c); journal.ecrire('Nettoyage automatique : ' + Math.round(t / 1048576) + ' Mo');
+  if ((store.get('prefs') || {}).notif !== false) new Notification({ title: 'Nettoyage automatique', body: Math.round(t / 1048576) + ' Mo de fichiers temporaires supprimés.', icon: ICONE_NOTIF }).show(); } catch (e) { journal.ecrire('Nettoyage auto : ' + e); } };
+setTimeout(nettoAuto, 180000); setInterval(nettoAuto, 6 * 3600 * 1000);
 app.whenReady().then(() => {
   if (process.argv.includes('--restaurer-tout')) { // lancé par le désinstallateur, seulement si tu as répondu Oui
     setTimeout(() => app.exit(0), 90000); (async () => { try { await API.toutRemettre(); } catch {} app.exit(0); })(); return;

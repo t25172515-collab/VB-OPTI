@@ -134,11 +134,19 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
       try {
         const dir = path.join(require('os').homedir(), 'Downloads', 'VB OPTI Downloads'); fs.mkdirSync(dir, { recursive: true });
         const f = path.join(dir, 'VB-OPTI-Setup.exe'); fs.writeFileSync(f, buf); journal.ecrire('Mise à jour téléchargée : ' + f);
+        { const m = u.match(/\/releases\/download\/v?([^/]+)\//); store.set('majAttendue', { v: m ? m[1] : '', de: app.getVersion(), t: Date.now() }); }
         // L'installeur démarre 3 s après la fermeture de l'appli (pour qu'aucun fichier ne soit encore utilisé), installe sans question, puis relance VB OPTI
         try { require('child_process').spawn('cmd.exe', ['/c', 'ping -n 4 127.0.0.1 >nul & start "" "' + f + '" /S --force-run'], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref(); }
         catch (e) { const er = await shell.openPath(f); if (er) return { ok: false, t: 'Impossible de lancer l\'installeur : ' + er }; }
         setTimeout(() => app.quit(), 800); return { ok: true };
       } catch (e) { return { ok: false, t: 'Impossible d\'écrire l\'installeur (' + e.message + ').' }; }
+    },
+    majBilan() { // au démarrage : la dernière mise à jour a-t-elle réussi ? (ou la version a-t-elle changé depuis la dernière fois)
+      const cmp = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); } return 0; };
+      const cur = app.getVersion(), at = store.get('majAttendue'), vue = store.get('verVue'); store.set('verVue', cur);
+      if (at) { store.set('majAttendue', null); if (at.v && cmp(cur, at.v) >= 0) return { type: 'ok', v: cur, de: at.de }; return { type: 'echec', v: at.v, cur }; }
+      if (vue && vue !== cur && cmp(cur, vue) > 0) return { type: 'ok', v: cur, de: vue };
+      return null;
     },
     majAutoGet: () => (store.get('prefs') || {}).majAuto !== false, // activé par défaut ; une case permet de le couper
     majAutoSet(v) { store.set('prefs', { ...(store.get('prefs') || {}), majAuto: !!v }); return true; },

@@ -128,7 +128,7 @@ P.packs = () => $('#page').innerHTML = head('OPTIMISATION', 'Packs graphiques', 
 
 // --- Nettoyage poussé
 const NET = [['temp', 'Fichiers temporaires'], ['navigateurs', 'Cache navigateurs (Chrome, Edge) — ferme-les avant'], ['winupdate', 'Cache Windows Update'], ['shaders', 'Cache shaders GPU (AMD/NVIDIA) — se reconstruit au prochain lancement des jeux, premières minutes un peu moins fluides'], ['dumps', 'Rapports de plantage Windows'], ['corbeille', 'Corbeille']];
-P.temp = async () => {
+const temp0 = async () => {
   $('#page').innerHTML = head('NETTOYAGE', 'Fichiers temporaires', 'Coche ce que tu veux nettoyer. Jamais tes documents.') +
     `<div class="card">${NET.map(([k, t]) => `<label class="ck"><span><input type="checkbox" data-n="${k}" checked> ${t}</span><span class="mut" id="n_${k}">…</span></label>`).join('')}<button class="b1" id="cl">Nettoyer</button></div>`;
   (async () => { for (const [k] of NET) { const t = await api('scan', k), e = $('#n_' + k); if (!e) return; e.textContent = t > 1e9 ? (t / 1e9).toFixed(1) + ' Go' : mo(t); } })();
@@ -303,12 +303,21 @@ P.jeux = async () => {
   const [L, pa, IC] = await Promise.all([api('jeuxInfo'), api('parties'), icones()]);
   const stat = n => { const x = pa.filter(q => q.jeu === n), t = x.reduce((a, q) => a + (q.fin - q.debut), 0), l = x[x.length - 1]; return { n: x.length, t, l }; };
   const tri = L.filter(g => g.detecte || g.base).sort((a, b) => (b.enCours - a.enCours) || (b.detecte - a.detecte));
-  $('#page').innerHTML = head('ESSENTIEL', 'Mes jeux', 'Lance un jeu avec ton PC déjà optimisé.') +
+  $('#page').innerHTML = head('ESSENTIEL', 'Mes jeux', 'Lance un jeu avec ton PC déjà optimisé.') + '<div class="row" style="justify-content:flex-start"><button class="b1" id="ja">＋ Ajouter un jeu</button><small style="opacity:.7">Ton jeu n\'est pas dans la liste ? Choisis son .exe.</small></div>' +
     `<div class="gj">${tri.map(g => { const s = stat(g.nom); return `<div class="card ${g.detecte ? '' : 'off'}">${gBan(g.nom, IC[g.nom], g.enCours ? '● En cours de jeu' : g.detecte ? '● Détecté sur ce PC' : '○ Non détecté')}<div class="gc">
       ${s.n ? `<div class="gs"><div><small>PARTIES</small><b>${s.n}</b></div><div><small>TEMPS</small><b>${s.t ? dur(s.t) : '—'}</b></div><div><small>DERNIÈRE</small><b>${s.l ? new Date(s.l.fin).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' }) : '—'}</b></div></div>` : ''}
-      ${g.detecte ? `<div class="row">${g.lancer ? `<button class="b1" data-l="${E(g.nom)}">▶ Lancer optimisé</button>` : '<small style="opacity:.7">Lance-le comme d\'habitude : VB OPTI l\'optimise dès qu\'il démarre.</small>'}<details class="mn"><summary class="b2" title="Plus d'options">⋯</summary><div><a onclick="go('graph')">Graphismes</a><a onclick="go('fps')">Réglages du boost</a><a onclick="go('profils')">Profil du jeu</a></div></details></div>` : ''}</div></div>`; }).join('')}</div>`;
+      ${g.detecte ? `<div class="row">${g.lancer ? `<button class="b1" data-l="${E(g.nom)}">▶ Lancer optimisé</button>` : '<small style="opacity:.7">Lance-le comme d\'habitude : VB OPTI l\'optimise dès qu\'il démarre.</small>'}<details class="mn"><summary class="b2" title="Plus d'options">⋯</summary><div><a onclick="go('graph')">Graphismes</a><a onclick="go('fps')">Réglages du boost</a><a onclick="go('profils')">Profil du jeu</a>${g.perso ? `<a data-r="${E(g.nom)}">Retirer de la liste</a>` : ''}</div></details></div>` : ''}</div></div>`; }).join('')}</div>`;
+  $('#ja').onclick = async () => { const r = await api('jeuAjouter'); if (r.annule) return; if (!r.ok) return modal('Ajouter un jeu', '<p>' + E(r.t) + '</p>', 'OK', ''); ICO = null; ok(r.nom + ' ajouté.'); go('jeux'); };
+  document.querySelectorAll('#page [data-r]').forEach(a => a.onclick = async () => { if (await modal('Retirer ' + a.dataset.r, '<p>Le jeu n\'est plus suivi par VB OPTI. Rien n\'est supprimé sur ton PC.</p>', 'Retirer')) { await api('jeuRetirer', a.dataset.r); ICO = null; go('jeux'); } });
   document.querySelectorAll('#page [data-l]').forEach(b => b.onclick = async () => {
     const n = b.dataset.l, ok = await modal('Lancer ' + n + ' en mode optimisé', '<p>VB OPTI applique tes réglages de performance, puis lance le jeu. Tout est remis à la fermeture. Réversible via « Historique ».</p>', 'Lancer');
     if (!ok) return; const r = await api('modePartie', n); modal('Mode partie', `<p>${r ? 'Jeu lancé. Bonne partie !' : 'Lancement impossible (jeu introuvable).'}</p>`, 'OK', ''); });
   document.querySelectorAll('#page [data-b]').forEach(b => b.onclick = () => { JG = b.dataset.b; go('fps'); });
 };
+
+// --- Nettoyage automatique (désactivé par défaut)
+P.temp = async () => { await temp0(); const c = await api('nettoAutoGet');
+  $('#page').insertAdjacentHTML('beforeend', `<div class="card"><label><input type="checkbox" id="na" ${c.actif ? 'checked' : ''}> <b>Nettoyage automatique</b></label>
+    <p class="mut">VB OPTI supprime lui-même les fichiers temporaires et le cache des navigateurs, jamais pendant un jeu, puis te montre combien il a libéré. Désactivé tant que tu ne coches pas.</p>
+    <div class="row" style="justify-content:flex-start">Tous les <select id="nj">${[7, 14, 30].map(j => `<option value="${j}" ${c.jours === j ? 'selected' : ''}>${j} jours</option>`).join('')}</select></div></div>`);
+  $('#na').onchange = e => api('nettoAutoSet', { actif: e.target.checked }); $('#nj').onchange = e => api('nettoAutoSet', { jours: Number(e.target.value) }); };

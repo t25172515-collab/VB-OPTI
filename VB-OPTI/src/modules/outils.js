@@ -54,9 +54,14 @@ module.exports = ({ ps, store, API }) => {
     },
 
     // ---------- Historique unique ----------
-    histo() {
+    async histo() {
       const g = store.get('graph') || {};
-      return { win: store.get('hist') || [], graph: Object.entries(g).map(([jeu, x]) => ({ jeu, preset: x.preset, date: x.date, n: Object.keys(x.avant || {}).length })), actions: store.get('actions') || [], conc: !!store.get('conc') };
+      let win = store.get('hist') || [], perdu = false;
+      // Historique perdu (réinstallation) : on montre ce qui est actuellement différent des valeurs par défaut de Windows
+      if (!win.length) { try { const e = await R.etat(true); win = Object.keys(R.defauts).filter(k => e[k] !== undefined && e[k] !== R.defauts[k]).map(k => ({ t: null, k, avant: R.defauts[k], apres: e[k] })); perdu = win.length > 0; } catch {} }
+      // Mode concentration resté bloqué alors qu'aucun jeu ne tourne : on remet les notifications tout de suite
+      if (store.get('conc')) { try { const s = await API.suiviEtat(); if (!s.cur) await API.concStop(); } catch {} }
+      return { perdu, win, graph: Object.entries(g).map(([jeu, x]) => ({ jeu, preset: x.preset, date: x.date, n: Object.keys(x.avant || {}).length })), actions: store.get('actions') || [], conc: !!store.get('conc') };
     },
     async annulerAction(i) {
       const a = store.get('actions') || [], x = a[i]; if (!x) return false;

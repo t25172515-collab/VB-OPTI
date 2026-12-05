@@ -172,7 +172,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   return {
     async modePartie(nom) {
       if (simu.actif()) { simu.note('mode partie ' + nom); return true; }
-      const gj = GAMES.find(g => g.nom === nom), l = LAUNCH[nom] || (gj && gj.id ? { uri: 'steam://rungameid/' + gj.id } : null); if (!gj || !l || (l.exe && !fs.existsSync(l.exe))) return false;
+      const gj = GAMES.find(g => g.nom === nom), l = LAUNCH[nom] || (gj && gj.exe ? { exe: gj.exe } : gj && gj.id ? { uri: 'steam://rungameid/' + gj.id } : null); if (!gj || !l || (l.exe && !fs.existsSync(l.exe))) return false;
       await API.optimiser();
       for (const n of FL().ferme) await ps(`Stop-Process -Name '${n}' -Force -EA SilentlyContinue`);
       if (l.exe) spawn(l.exe, l.args || [], { detached: true, stdio: 'ignore' }).unref(); else shell.openExternal(l.uri);

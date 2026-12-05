@@ -42,7 +42,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   // Réglages d'alimentation qui causent des micro-coupures : Wi-Fi, lien PCIe (carte graphique / SSD), USB, boost processeur
   const PW = [['wifi', WIFI[1], WIFI[2], 0], ['pcie', 'ee12f906-d277-404b-b6da-e5fa1a576df5', '501a4d13-42af-4429-9fd1-a8218c268e20', 0],
     ['usb', '2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226', 0], ['boost', '54533251-82be-4824-96c1-47b60b740d00', 'be337238-0d82-4146-a960-4f3749d470c7', 2]];
-  const pwLire = async (sub, st) => { const q = await ps(`powercfg /q SCHEME_CURRENT ${sub} ${st}`), m = /Current AC Power Setting Index:\s*0x([0-9a-f]+)/i.exec(q.out || ''); return q.ok && m ? parseInt(m[1], 16) : null; };
+  const pwLire = async (sub, st) => { const q = await ps(`powercfg /q SCHEME_CURRENT ${sub} ${st} 2>$null; exit 0`), m = /Current AC Power Setting Index:\s*0x([0-9a-f]+)/i.exec(q.out || ''); return q.ok && m ? parseInt(m[1], 16) : null; };
   const pwEcrire = (sub, st, v) => ps(`powercfg /setacvalueindex SCHEME_CURRENT ${sub} ${st} ${v}`);
   const GPUK = 'HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences';
   async function sysStart(s) {
@@ -125,11 +125,33 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     if (ramHaut >= 10 || ramMax >= 95) causes.push(`Mémoire presque pleine (pic ${ramMax} %) : ferme le navigateur et Discord pendant le jeu, ou ajoute de la RAM.`);
     if (s.tmax && s.tmax >= seuil) causes.push(`Chauffe élevée (pic ${s.tmax} °C) : vérifie la ventilation du boîtier et la courbe des ventilateurs (page Ventilateurs).`);
     if (fr.length >= 3) { const cnt = {}; fr.forEach(f => { if (f.top) cnt[f.top] = (cnt[f.top] || 0) + 1; }); const sus = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]; causes.push(`${fr.length} micro-blocages du PC (le plus long ${Math.round(frMax)} ms)${sus ? ', surtout quand « ' + sus[0] + ' » travaillait' : ''} : souvent le disque, un antivirus ou un pilote. Page Micro-freezes.`); }
+    // Connexion : ping vers ta box (réseau local) et vers Internet pendant la partie
+    let pingR = null; const pg = s.pg || [];
+    if (pg.length >= 10) {
+      const val = (k) => pg.map(x => x[k]).filter(v => v != null), med = (a) => { const b = [...a].sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : 0; };
+      const vi = val('i'), mi = med(vi), seuilP = Math.max(80, mi * 3);
+      const perte = Math.round(100 * pg.filter(x => x.i == null).length / pg.length), pics = pg.filter(x => x.i == null || x.i >= seuilP);
+      const picsLoc = pics.filter(x => x.g == null || x.g >= Math.max(40, med(val('g')) * 3)).length;
+      pingR = { moy: vi.length ? Math.round(vi.reduce((a, b) => a + b, 0) / vi.length) : null, max: vi.length ? Math.max(...vi) : null, perte, pics: pics.length };
+      if (perte >= 2 || pics.length >= 3) causes.push(picsLoc >= pics.length / 2
+        ? `Connexion instable côté réseau local (${pics.length} pics, ${perte} % de perte) : le problème est entre ton PC et ta box. Passe en câble Ethernet de bonne qualité, redémarre la box, coupe l'économie d'énergie de la carte réseau (page Réseau).`
+        : `Connexion instable côté Internet (${pics.length} pics, ${perte} % de perte) alors que ta box répond bien : cela vient de ton fournisseur d'accès ou des serveurs du jeu. Essaie une autre région de jeu, ou contacte ton fournisseur si ça dure.`);
+    }
     if (!causes.length) causes.push(c.freeze ? "Rien d'anormal côté PC : si ça ramait, c'est surtout " + (/fivem/i.test(s.jeu) ? 'le serveur (FiveM)' : 'les serveurs du jeu ou ta connexion') + " ou le jeu lui-même." : "Rien d'anormal côté PC. Active la détection des micro-freezes (page Micro-freezes) pour une analyse plus complète.");
-    const an = { jeu: s.jeu, debut: s.debut, fin, cpuMoy, cpuMax, ramMax, tmax: s.tmax || null, freezes: fr.length, causes, resume: causes[0].slice(0, 110) };
+    const an = { jeu: s.jeu, debut: s.debut, fin, cpuMoy, cpuMax, ramMax, tmax: s.tmax || null, freezes: fr.length, ping: pingR, causes, resume: causes[0].slice(0, 110) };
     const l = store.get('analyses') || []; l.push(an); store.set('analyses', l.slice(-20)); return an;
   }
   let tickJeu = false; let cur = null;
+  // Mesure de la connexion pendant la partie : un ping vers ta box et un vers Internet toutes les 3 s (ping.exe de Windows, quelques octets)
+  let passerelle = null, pingBusy = false;
+  const ping1 = (h) => new Promise(r => execFile('ping', ['-n', '1', '-w', '1000', h], { windowsHide: true, timeout: 4000 }, (e, o) => { const m = /(?:=|<)\s*(\d+)\s*(?:ms)/i.exec(o || ''); r(m ? Number(m[1]) : null); }));
+  const trouverPasserelle = () => new Promise(r => exec('route print -4 0.0.0.0', { windowsHide: true }, (e, o) => { const m = /^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d+\.\d+\.\d+\.\d+)/m.exec(o || ''); r(m ? m[1] : null); }));
+  setInterval(async () => { try {
+    if (!cur || pingBusy || cur.fin || (!FL().suivi && !FL().actif && !FL().lat)) return; pingBusy = true;
+    if (!passerelle) passerelle = await trouverPasserelle() || '';
+    const [g, i] = await Promise.all([passerelle ? ping1(passerelle) : Promise.resolve(null), ping1('1.1.1.1')]);
+    if (cur) { (cur.pg = cur.pg || []).push({ g: passerelle ? g : 0, i }); if (cur.pg.length > 3000) cur.pg.shift(); }
+  } catch {} finally { pingBusy = false; } }, 3000);
   const tl0 = () => new Promise(r => exec('tasklist /fo csv /nh', { windowsHide: true, maxBuffer: 1e7 }, (e, o) => r((o || '').split('\n').map(l => (l.split('","')[0] || '').replace(/"/g, '').toLowerCase()).filter(Boolean))));
   const tl = async () => { const l = await core.procs(); return l ? l.map(x => x.toLowerCase()) : tl0(); };
   // Si VB OPTI a été fermé pendant une partie, on la récupère au démarrage

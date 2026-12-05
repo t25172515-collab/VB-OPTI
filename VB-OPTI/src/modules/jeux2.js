@@ -19,11 +19,13 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
   const GTA_EQ = { Tessellation: 0, ShadowQuality: 1, ReflectionQuality: 1, ReflectionMSAA: 0, SSAO: 0, AnisotropicFiltering: 4, MSAA: 0, MSAAFragments: 0, MSAAQuality: 0, TextureQuality: 2, ParticleQuality: 1, WaterQuality: 1, GrassQuality: 1, ShaderQuality: 1, Shadow_SoftShadows: 1, UltraShadows_Enabled: 'false', Shadow_ParticleShadows: 'true', Shadow_LongShadows: 'false', FXAA_Enabled: 'true', TXAA_Enabled: 'false', PostFX: 1, DoF: 'false', MotionBlurStrength: '0.000000', VSync: 0 };
   const FN_FPS = { 'sg.ViewDistanceQuality': 2, 'sg.ShadowQuality': 0, 'sg.AntiAliasingQuality': 0, 'sg.TextureQuality': 1, 'sg.EffectsQuality': 0, 'sg.PostProcessQuality': 0, 'sg.FoliageQuality': 0, 'sg.ShadingQuality': 0, bUseVSync: 'False', bMotionBlur: 'False', bShowGrass: 'False' };
   const FN_EQ = { 'sg.ViewDistanceQuality': 2, 'sg.ShadowQuality': 1, 'sg.AntiAliasingQuality': 1, 'sg.TextureQuality': 2, 'sg.EffectsQuality': 1, 'sg.PostProcessQuality': 1, 'sg.FoliageQuality': 1, 'sg.ShadingQuality': 1, bUseVSync: 'False', bMotionBlur: 'False' };
-  const PRESETS = [['eq', 'Équilibré', "Bon compromis : belle image, FPS corrects."], ['fps', 'FPS max', 'Image simplifiée pour gagner un maximum de FPS.']];
+  // Latence minimale (build / édition) : mode performance, DirectX 11, souris sans accélération, pas de V-Sync ni de flou
+  const FN_LAT = { PreferredFeatureLevel: 'es31', PreferredRHI: 'dx11', bDisableMouseAcceleration: 'True', bUseVSync: 'False', bMotionBlur: 'False', bShowGrass: 'False', bUseDynamicResolution: 'False' };
+  const PRESETS = [['eq', 'Équilibré', "Bon compromis : belle image, FPS corrects."], ['fps', 'FPS max', 'Image simplifiée pour gagner un maximum de FPS.'], ['lat', 'Latence minimale', 'Le moins de délai possible entre ton clic et l\'écran (construire, éditer) : mode performance, DirectX 11, souris sans accélération. Ton mode d\'affichage n\'est pas touché.']];
   const CIBLES = {
     FiveM: { type: 'xml', f: () => path.join(APPDATA, 'CitizenFX', 'gta5_settings.xml'), eq: GTA_EQ, fps: GTA_FPS, note: "Fichier de réglages graphiques de FiveM (séparé de celui de GTA V). Si tu utilises un pack graphique (ENB / QuantV), garde plutôt « Équilibré »." },
     'GTA V': { type: 'xml', f: () => path.join(docs(), 'Rockstar Games', 'GTA V', 'settings.xml'), eq: GTA_EQ, fps: GTA_FPS, note: 'Fichier settings.xml de GTA V (dans Documents).' },
-    Fortnite: { type: 'ini', f: () => path.join(LA, 'FortniteGame', 'Saved', 'Config', 'WindowsClient', 'GameUserSettings.ini'), eq: FN_EQ, fps: FN_FPS, note: "Fortnite doit avoir été lancé au moins une fois. Si Fortnite remet ses valeurs, relance-le puis réapplique." },
+    Fortnite: { type: 'ini', f: () => path.join(LA, 'FortniteGame', 'Saved', 'Config', 'WindowsClient', 'GameUserSettings.ini'), eq: FN_EQ, fps: FN_FPS, lat: FN_LAT, note: "Fortnite doit avoir été lancé au moins une fois. Si Fortnite remet ses valeurs, relance-le puis réapplique." },
     VALORANT: { guide: ['Réglages → Vidéo → Général : Mode d\'affichage Plein écran, Limiter les FPS en jeu : Désactivé (ou 3 × ta fréquence d\'écran).', 'Qualité graphique : Rendu multithread : Activé · Qualité des matériaux : Bas · Textures : Bas · Détails : Bas · Qualité de l\'interface : Bas.', 'Vignette : Désactivée · V-Sync : Désactivé · Anti-aliasing : Aucun ou MSAA 2x · Filtrage anisotrope : 1x.', 'Améliorer la netteté : Désactivé · Ombres : Désactivées · Distorsion : Désactivée.', "VALORANT synchronise ses réglages avec ton compte Riot : VB OPTI ne les modifie pas (ils seraient écrasés). Fais-le dans le jeu."] }
   };
   const lire = (g) => { const f = CIBLES[g].f(); return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null; };
@@ -49,7 +51,7 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
       const h = store.get('graph') || {};
       return GAMES.map(x => { const c = CIBLES[x.nom] || {}, f = c.f ? c.f() : null;
         return { nom: x.nom, detecte: GAMES.det(x), edit: !!c.f, guide: c.guide || null, note: c.note || '', fichier: f, existe: f ? fs.existsSync(f) : false, applique: h[x.nom] ? { preset: h[x.nom].preset, date: h[x.nom].date, n: Object.keys(h[x.nom].avant || {}).length } : null,
-          presets: c.f ? PRESETS.map(([k, l, d]) => ({ k, l, d, n: (plan(x.nom, k) || { chg: [] }).chg.length })) : [] }; });
+          presets: c.f ? PRESETS.filter(([k]) => c[k]).map(([k, l, d]) => ({ k, l, d, n: (plan(x.nom, k) || { chg: [] }).chg.length })) : [] }; });
     },
     grPlan: ({ jeu, preset }) => plan(jeu, preset),
     async grAppliquer({ jeu, preset }) {

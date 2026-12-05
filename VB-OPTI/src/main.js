@@ -26,7 +26,7 @@ const urlOk = (u) => { try { const x = new URL(u); return ['http:', 'https:'].in
 const OV_DEF = { actif: false, auto: true, pos: 'hg', opacite: 0.8, hote: '1.1.1.1', champs: { fps: true, cpu: true, gpu: true, ram: true, ping: true, heure: false } };
 const ovCfg = () => { const s = store.get('ov') || {}; return { ...OV_DEF, ...s, champs: { ...OV_DEF.champs, ...(s.champs || {}) } }; };
 let compteC = null, pmInfo = '', ov = null, ovBusy = false, gpuV = null, gpuT = 0, pingV = null, pingT = 0, pm = null, pmFps = null, pmAt = 0, pmProc = null;
-const GPU_CMD = "$c=(Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage' -EA SilentlyContinue).CounterSamples;if($c){[int][math]::Min(100,($c|Measure-Object CookedValue -Sum).Sum)}";
+const GPU_CMD = "$c=(Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -EA SilentlyContinue).CounterSamples;if($c){$m=0;foreach($g in ($c|Group-Object {if($_.InstanceName -match 'engtype_(\\w+)'){$Matches[1]}else{'x'}})){$v=($g.Group|Measure-Object CookedValue -Sum).Sum;if($v -gt $m){$m=$v}};[int][math]::Min(100,$m)}";
 const pmExe = () => { const d = path.join(app.getPath('userData'), 'PresentMon'); try { const f = fs.readdirSync(d).find(x => /^presentmon.*\.exe$/i.test(x)); return f ? path.join(d, f) : null; } catch { return null; } };
 function pmStop() { if (pm) { try { pm.kill(); } catch {} } pm = null; pmProc = null; pmFps = null; }
 function pmStart(proc, procs) { // FPS via PresentMon (outil externe optionnel, lecture des événements Windows, sans toucher au jeu)
@@ -224,7 +224,7 @@ const API = {
     const [c, m] = await Promise.all([si.currentLoad(), si.mem()]);
     // GPU : la mesure Windows est lente (plusieurs secondes) → lancée en arrière-plan, on répond tout de suite avec la dernière valeur
     if (!gpuCache.busy && Date.now() - gpuCache.t > 10000) { gpuCache.busy = true; gpuCache.t = Date.now();
-      ps("$c=(Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage' -EA SilentlyContinue).CounterSamples;if($c){[int][math]::Min(100,($c|Measure-Object CookedValue -Sum).Sum)}")
+      ps(GPU_CMD)
         .then(r => { gpuCache.v = r.out === '' ? null : Number(r.out); }).catch(() => {}).finally(() => { gpuCache.busy = false; }); }
     liveCache = { t: Date.now(), v: { cpu: Math.round(c.currentLoad), ram: Math.round(m.active / m.total * 100), gpu: gpuCache.v } }; return liveCache.v;
   },
@@ -419,7 +419,8 @@ const API = {
 Object.assign(API, require('./modules/jeux2')({ ps, si, store, API, GAMES }));
 Object.assign(API, require('./modules/extras')({ ps, si, store, R, GAMES, API, shell, dialog, getWin: () => win, notify: (t, b) => { if ((store.get('prefs') || {}).notif !== false) new Notification({ title: t, body: b, icon: ICONE_NOTIF, silent: false }).show(); } }));
 Object.assign(API, require('./modules/outils')({ ps, store, API }));
-Object.assign(API, require('./modules/carte')({ ps, store, API }));
+Object.assign(API, require('./modules/carte')({ ps, store, API, GAMES }));
+setTimeout(() => { try { API.live(); } catch {} }, 2500); // préchauffe la mesure de la carte graphique : le tableau de bord n'affiche plus « n/d » au premier affichage
 Object.assign(API, require('./modules/acces')({ store, journal, getWin: () => win, API }));
 Object.assign(API, require('./modules/admin')({ store, journal, API }));
 // PRO + : sans accès (rôle Discord), FPS Boost, Sans délai, etc. ne peuvent pas être activés (contrôle fait ici, pas seulement dans l'interface)

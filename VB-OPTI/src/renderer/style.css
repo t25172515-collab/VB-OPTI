@@ -363,3 +363,67 @@ html.cache *,html.cache *::before,html.cache *::after{animation-play-state:pause
 #nav a .lk{margin-left:auto;font-size:11px;opacity:.75}
 #nav .sec .pro{margin-left:6px;font-size:10px;padding:1px 6px;border-radius:8px;background:#ffffff18;letter-spacing:.4px}
 .verrou{text-align:center;padding:34px 20px}.verrou h2{margin:8px 0}.verrou .lg{font-size:42px}.verrou p{max-width:520px;margin:8px auto}
+
+/* ===== v2.17 — appli plus claire et lisible, animations plus riches, moins de charge ===== */
+:root{--bg:#121316;--bg2:#17181c;--card1:#1d1e23;--card2:#16171b;--line:#34363e;--txt:#f4f5f7;--mut:#a9adb8;--spring:cubic-bezier(.16,1,.3,1)}
+body{background:var(--bg);color:var(--txt);font:500 14px/1.6 'Montserrat','Segoe UI',sans-serif}
+#tb,#nav{background:var(--bg2)}
+#tb{border-bottom:1px solid #22242a}#tb button{color:#dfe1e7}#tb button:hover{background:#2a2c33}
+#nav{border-right:1px solid #22242a}
+#nav a{color:#d3d6de;padding:9px 12px}#nav a:hover{background:#23252b;color:#fff}#nav a.on{background:#2a2c34;color:#fff}
+#nav h4{color:#9296a3}
+.mut,.top small,.gs small{color:var(--mut)}
+.card{position:relative;contain:layout style;background:linear-gradient(180deg,var(--card1),var(--card2));border-color:var(--line);box-shadow:inset 0 1px 0 #ffffff12}
+.card:hover{border-color:#4a4d57}
+.box{background:var(--card1);border-color:#3c3f48}
+.gs div,.ck,input#ho{background:#101114}
+.b2{background:#2a2c34;color:#eceef3}.b2:hover{background:#363944}
+select,input{background:#23252b;color:var(--txt)}
+.al,.toast{background:#202127}
+::-webkit-scrollbar-thumb{background:#3a3d46;border:2px solid var(--bg)}::-webkit-scrollbar-thumb:hover{background:#555966}
+button,input,select,textarea{font-weight:700}
+.top h1{font-size:26px}
+h2{font-size:18px}
+
+/* cascade d'entrée : plus vive, avec ressort */
+@keyframes rise2{from{opacity:0;transform:translateY(22px) scale(.97)}to{opacity:1;transform:none}}
+#page.in .fxi{animation:rise2 .6s var(--spring) backwards;animation-delay:calc(var(--i,0)*45ms)}
+
+/* menu : entrée en cascade au lancement + indicateur qui glisse */
+@keyframes navIn{from{opacity:0;transform:translateX(-16px)}to{opacity:1;transform:none}}
+#nav.go a,#nav.go h4,#nav.go .ppm{animation:navIn .5s var(--spring) backwards;animation-delay:calc(var(--n,0)*22ms)}
+#nav{position:relative}
+#nav a::before{display:none}
+#nv{position:absolute;left:10px;top:0;width:3px;height:20px;border-radius:3px;background:#fff;box-shadow:0 0 12px #fff8;transform:translateY(0);transition:transform .38s var(--spring),height .38s var(--spring),opacity .2s;pointer-events:none;opacity:0}
+#nav.c #nv{left:6px}
+
+/* lueur qui suit la souris sur les blocs */
+.card::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .3s;background:radial-gradient(260px circle at var(--mx,50%) var(--my,0%),#ffffff14,transparent 70%)}
+.card:hover::after{opacity:1}
+
+/* interrupteurs animés à la place des cases */
+input[type=checkbox]{appearance:none;-webkit-appearance:none;width:38px;height:22px;border-radius:22px;background:#3a3d47;position:relative;cursor:pointer;vertical-align:-6px;margin-right:8px;transition:background .25s var(--spring),box-shadow .25s;flex:none}
+input[type=checkbox]::after{content:'';position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transform:translateX(0);transition:transform .3s var(--spring),width .2s}
+input[type=checkbox]:checked{background:var(--ok)}
+input[type=checkbox]:checked::after{transform:translateX(16px)}
+input[type=checkbox]:active::after{width:21px}
+input[type=checkbox]:checked:active::after{transform:translateX(11px)}
+
+/* fenêtres : ressort + fond sans flou (flou = lourd pour la carte graphique) */
+@keyframes pop2{from{opacity:0;transform:translateY(18px) scale(.94)}to{opacity:1;transform:none}}
+.ov{backdrop-filter:none;background:#000b}
+.box{animation:pop2 .4s var(--spring)}
+#up{backdrop-filter:none;background:#1d1e23}
+
+/* boutons principaux : brillance seulement au survol (plus d'animation permanente) */
+.b1::after{animation:none;left:-60%;transition:left .6s var(--ease)}
+.b1:not(:disabled):hover::after{left:130%}
+
+/* pastille de statut / listes */
+li{transition:transform .2s var(--spring)}
+.ck{transition:background .2s,transform .2s var(--spring)}.ck:hover{transform:translateX(3px)}
+.gs div{transition:transform .25s var(--spring),background .2s}.gs div:hover{transform:translateY(-2px);background:#191a1f}
+
+/* économie : appli en arrière-plan ou jeu en cours = plus aucune animation qui tourne */
+.pause *,.pause *::before,.pause *::after{animation-play-state:paused!important}
+.enjeu *,.enjeu *::before,.enjeu *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}

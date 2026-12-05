@@ -65,5 +65,25 @@
   const m = document.getElementById('fpsm');
   const mesure = () => new Promise(r => { let n = 0; const t0 = performance.now(); const f = t => { n++; if (t - t0 < 500) requestAnimationFrame(f); else r(Math.round(n * 1000 / (t - t0))); }; requestAnimationFrame(f); });
   window.vbFluidite = async () => { const v = await mesure(); if (m) m.innerHTML = `<b>${v}</b> FPS`; return v; };
-  setTimeout(window.vbFluidite, 1500); setInterval(window.vbFluidite, 4000);
+  setTimeout(window.vbFluidite, 1500); setInterval(() => { if (!document.hidden && !document.documentElement.classList.contains('enjeu')) window.vbFluidite(); }, 12000); // mesure rare, jamais en arrière-plan ni en jeu
+
+  // 7) Indicateur du menu qui glisse vers la page choisie + entrée en cascade du menu
+  const nav = document.getElementById('nav');
+  const nv = document.createElement('div'); nv.id = 'nv'; nav.appendChild(nv);
+  let nvT = 0;
+  const placer = () => { const a = nav.querySelector('a.on'); if (!a || !a.offsetHeight) { nv.style.opacity = 0; return; }
+    const y = a.offsetTop + a.offsetHeight * 0.22, h = a.offsetHeight * 0.56; nv.style.height = h + 'px'; nv.style.transform = `translateY(${y}px)`; nv.style.opacity = 1; };
+  new MutationObserver(() => { cancelAnimationFrame(nvT); nvT = requestAnimationFrame(placer); }).observe(nav, { subtree: true, attributes: true, attributeFilter: ['class'], childList: true });
+  nav.addEventListener('transitionend', e => { if (e.target === nav) placer(); });
+  const cascadeMenu = () => { let n = 0; nav.querySelectorAll('.ppm,h4,a').forEach(e => e.style.setProperty('--n', Math.min(n++, 24))); nav.classList.add('go'); setTimeout(() => nav.classList.remove('go'), 1300); placer(); };
+  setTimeout(cascadeMenu, 30);
+
+  // 8) Lueur qui suit la souris sur le bloc survolé (une seule mise à jour par image affichée)
+  let cible = null, mx = 0, my = 0, att2 = false;
+  page.addEventListener('pointermove', e => { const c = e.target.closest && e.target.closest('.card'); if (!c) return; cible = c; mx = e.clientX; my = e.clientY;
+    if (att2) return; att2 = true; requestAnimationFrame(() => { att2 = false; if (!cible) return; const r = cible.getBoundingClientRect(); cible.style.setProperty('--mx', (mx - r.left) + 'px'); cible.style.setProperty('--my', (my - r.top) + 'px'); }); }, { passive: true });
+
+  // 9) Économie : on met toutes les animations en pause quand la fenêtre est cachée / réduite
+  const pauseAuto = () => document.documentElement.classList.toggle('pause', document.hidden);
+  document.addEventListener('visibilitychange', pauseAuto); pauseAuto();
 })();

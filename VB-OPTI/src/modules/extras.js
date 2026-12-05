@@ -21,7 +21,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   // Détection des micro-blocages : le noyau natif (fil très prioritaire) repère tout blocage du PC > 40 ms ; sans noyau, ancienne méthode (blocages > 0,7 s de VB OPTI)
   const stallMaj = async () => { if (stallEnCours) return; stallEnCours = true;
     try {
-      if (FL().freeze && !stallProc) { stallProc = await core.stall(e => { if (!e || !Number.isFinite(e.ms)) return; freezes.push({ t: e.t || Date.now(), ms: e.ms, cpu: e.cpu, ram: e.ram, top: String(e.top || ''), tp: e.tp, jeu: cur ? cur.jeu : null }); if (freezes.length > 300) freezes.shift(); }, () => { stallProc = null; }, 40); }
+      if (FL().freeze && !stallProc) { stallProc = await core.stall(e => { if (!e || !Number.isFinite(e.ms)) return; freezes.push({ t: e.t || Date.now(), ms: e.ms, cpu: e.cpu, ram: e.ram, top: String(e.top || ''), tp: e.tp, disk: e.disk, gpu: e.gpu, net: e.net, dtop: String(e.dtop || ''), dmb: e.dmb, jeu: cur ? cur.jeu : null }); if (freezes.length > 300) freezes.shift(); }, () => { stallProc = null; }, 40); }
       else if (!FL().freeze && stallProc) { stallProc.stop(); stallProc = null; }
     } catch {} stallEnCours = false; };
   setTimeout(stallMaj, 4000);

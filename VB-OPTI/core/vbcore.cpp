@@ -15,6 +15,10 @@
 #include <tlhelp32.h>
 #include <psapi.h>
 #include <mmsystem.h>
+#include <winioctl.h>
+#include <iphlpapi.h>
+#include <pdh.h>
+#include <pdhmsg.h>
 #include <string>
 #include <vector>
 #include <cstdio>
@@ -337,12 +341,60 @@ static int killCmd(const std::vector<W>& a) {
 static CRITICAL_SECTION g_cs;
 static char g_top[96] = "";
 static int g_topPct = 0, g_cpuPct = 0;
+static int g_disk = -1, g_gpu = -1, g_dtopMB = 0; static unsigned g_netKB = 0; static char g_dtop[96] = "";
 static volatile bool g_stop = false;
 
 static ULONGLONG ft(const FILETIME& f) { return ((ULONGLONG)f.dwHighDateTime << 32) | f.dwLowDateTime; }
+
+// --- mesures complémentaires (toutes en lecture seule, échantillonnées toutes les 2 s) ---
+static int diskBusy() { // % d'occupation du disque le plus chargé (0..3) ; -1 si indisponible
+  static ULONGLONG idle0[4] = {0}, q0[4] = {0}; static bool init[4] = {false};
+  int best = -1;
+  for (int i = 0; i < 4; i++) {
+    wchar_t p[40]; swprintf(p, 40, L"\\\\.\\PhysicalDrive%d", i);
+    HANDLE h = CreateFileW(p, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) continue;
+    DISK_PERFORMANCE dp; DWORD n = 0;
+    if (DeviceIoControl(h, IOCTL_DISK_PERFORMANCE, nullptr, 0, &dp, sizeof(dp), &n, nullptr)) {
+      ULONGLONG idle = (ULONGLONG)dp.IdleTime.QuadPart, q = (ULONGLONG)dp.QueryTime.QuadPart;
+      if (init[i] && q > q0[i]) { double busy = 100.0 - (double)(idle - idle0[i]) * 100.0 / (double)(q - q0[i]); if (busy < 0) busy = 0; if (busy > 100) busy = 100; if ((int)busy > best) best = (int)busy; }
+      idle0[i] = idle; q0[i] = q; init[i] = true;
+    }
+    CloseHandle(h);
+  }
+  return best;
+}
+static unsigned netKB(double secs) { // débit réseau total en Ko/s (hors boucle locale)
+  static ULONGLONG prev = 0; static bool init = false;
+  ULONG sz = 0; GetIfTable(nullptr, &sz, FALSE); if (!sz) return 0;
+  std::vector<char> buf(sz); MIB_IFTABLE* t = (MIB_IFTABLE*)buf.data();
+  if (GetIfTable(t, &sz, FALSE) != NO_ERROR) return 0;
+  ULONGLONG tot = 0; for (DWORD i = 0; i < t->dwNumEntries; i++) { auto& r = t->table[i]; if (r.dwType == IF_TYPE_SOFTWARE_LOOPBACK || r.dwOperStatus != IF_OPER_STATUS_OPERATIONAL) continue; tot += (ULONGLONG)r.dwInOctets + r.dwOutOctets; }
+  unsigned v = (init && tot >= prev && secs > 0) ? (unsigned)((tot - prev) / 1024.0 / secs) : 0; prev = tot; init = true; return v;
+}
+struct Gpu { PDH_HQUERY q = nullptr; PDH_HCOUNTER c = nullptr; bool ok = false; };
+static Gpu g_g;
+static void gpuInit() {
+  if (PdhOpenQueryW(nullptr, 0, &g_g.q) != ERROR_SUCCESS) return;
+  if (PdhAddEnglishCounterW(g_g.q, L"\\GPU Engine(*)\\Utilization Percentage", 0, &g_g.c) != ERROR_SUCCESS) { PdhCloseQuery(g_g.q); g_g.q = nullptr; return; }
+  PdhCollectQueryData(g_g.q); g_g.ok = true;
+}
+static int gpuPct() { // somme des moteurs par type (3D, copie, vidéo...), on garde le plus chargé ; -1 si indisponible
+  if (!g_g.ok) return -1;
+  if (PdhCollectQueryData(g_g.q) != ERROR_SUCCESS) return -1;
+  DWORD bs = 0, cnt = 0; PDH_STATUS st = PdhGetFormattedCounterArrayW(g_g.c, PDH_FMT_DOUBLE, &bs, &cnt, nullptr);
+  if (st != PDH_MORE_DATA || !bs) return -1;
+  std::vector<char> b(bs); PDH_FMT_COUNTERVALUE_ITEM_W* it = (PDH_FMT_COUNTERVALUE_ITEM_W*)b.data();
+  if (PdhGetFormattedCounterArrayW(g_g.c, PDH_FMT_DOUBLE, &bs, &cnt, it) != ERROR_SUCCESS) return -1;
+  double sum[8] = {0}; const wchar_t* ty[8] = { L"engtype_3D", L"engtype_Compute", L"engtype_Copy", L"engtype_VideoDecode", L"engtype_VideoEncode", L"engtype_VR", L"engtype_Graphics", L"engtype_Other" };
+  for (DWORD i = 0; i < cnt; i++) for (int k = 0; k < 8; k++) if (wcsstr(it[i].szName, ty[k])) { sum[k] += it[i].FmtValue.doubleValue; break; }
+  double m = 0; for (int k = 0; k < 8; k++) if (sum[k] > m) m = sum[k];
+  if (m > 100) m = 100; return (int)m;
+}
 static DWORD WINAPI suspect(LPVOID) {
   SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-  struct P { DWORD pid; ULONGLONG t; };
+  struct P { DWORD pid; ULONGLONG t; ULONGLONG io; };
+  gpuInit(); ULONGLONG tick0 = GetTickCount64();
   std::vector<P> avant; ULONGLONG k0 = 0, u0 = 0, i0 = 0; bool init = false;
   while (!g_stop) {
     FILETIME fi, fk, fu; GetSystemTimes(&fi, &fk, &fu);
@@ -355,8 +407,9 @@ static DWORD WINAPI suspect(LPVOID) {
         if (e.th32ProcessID == 0) continue;
         HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, e.th32ProcessID);
         if (!h) continue;
-        FILETIME c, x, k, u;
-        if (GetProcessTimes(h, &c, &x, &k, &u)) { maintenant.push_back({ e.th32ProcessID, ft(k) + ft(u) }); noms.push_back(baseNom(e.szExeFile)); }
+        FILETIME c, x, k, u; IO_COUNTERS ioc; ULONGLONG io = 0;
+        { HANDLE h2 = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, e.th32ProcessID); if (h2) { if (GetProcessIoCounters(h2, &ioc)) io = ioc.ReadTransferCount + ioc.WriteTransferCount; CloseHandle(h2); } }
+        if (GetProcessTimes(h, &c, &x, &k, &u)) { maintenant.push_back({ e.th32ProcessID, ft(k) + ft(u), io }); noms.push_back(baseNom(e.szExeFile)); }
         CloseHandle(h);
       } while (Process32NextW(s, &e));
       CloseHandle(s);
@@ -367,7 +420,13 @@ static DWORD WINAPI suspect(LPVOID) {
       ULONGLONG best = 0; size_t bi = (size_t)-1;
       for (size_t i = 0; i < maintenant.size(); i++) for (auto& o : avant) if (o.pid == maintenant[i].pid) {
         ULONGLONG d = maintenant[i].t - o.t; if (d > best) { best = d; bi = i; } break; }
+      ULONGLONG tick1 = GetTickCount64(); double secs = (tick1 - tick0) / 1000.0; tick0 = tick1;
+      ULONGLONG bio = 0; size_t bj = (size_t)-1;
+      for (size_t i = 0; i < maintenant.size(); i++) for (auto& o : avant) if (o.pid == maintenant[i].pid) { if (maintenant[i].io >= o.io) { ULONGLONG d = maintenant[i].io - o.io; if (d > bio) { bio = d; bj = i; } } break; }
+      int dk = diskBusy(), gp = gpuPct(); unsigned nk = netKB(secs);
       EnterCriticalSection(&g_cs);
+      g_disk = dk; g_gpu = gp; g_netKB = nk; g_dtopMB = secs > 0 ? (int)(bio / 1048576.0 / secs) : 0;
+      if (bj != (size_t)-1 && bio > 1048576) { std::string n = u8(noms[bj]); strncpy(g_dtop, n.c_str(), sizeof(g_dtop) - 1); g_dtop[sizeof(g_dtop) - 1] = 0; } else g_dtop[0] = 0;
       g_cpuPct = cpu;
       if (bi != (size_t)-1 && total) { std::string n = u8(noms[bi]); strncpy(g_top, n.c_str(), sizeof(g_top) - 1); g_top[sizeof(g_top) - 1] = 0; g_topPct = (int)(best * 100 / total); } else { g_top[0] = 0; g_topPct = 0; }
       LeaveCriticalSection(&g_cs);
@@ -392,9 +451,9 @@ static int stallCmd(const std::vector<W>& a) {
     double ms = (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)f.QuadPart - 5.0; t0 = t1;
     if (ms > seuil) {
       MEMORYSTATUSEX m; m.dwLength = sizeof(m); GlobalMemoryStatusEx(&m);
-      char top[96]; int tp, cpu; EnterCriticalSection(&g_cs); strcpy(top, g_top); tp = g_topPct; cpu = g_cpuPct; LeaveCriticalSection(&g_cs);
+      char top[96], dtop[96]; int tp, cpu, dk, gp, dm; unsigned nk; EnterCriticalSection(&g_cs); strcpy(top, g_top); strcpy(dtop, g_dtop); tp = g_topPct; cpu = g_cpuPct; dk = g_disk; gp = g_gpu; dm = g_dtopMB; nk = g_netKB; LeaveCriticalSection(&g_cs);
       FILETIME now; GetSystemTimeAsFileTime(&now); unsigned long long unix_ms = (ft(now) - 116444736000000000ULL) / 10000ULL;
-      char buf[320]; snprintf(buf, sizeof(buf), "{\"t\":%llu,\"ms\":%d,\"cpu\":%d,\"ram\":%d,\"top\":\"%s\",\"tp\":%d}\n", unix_ms, (int)ms, cpu, (int)m.dwMemoryLoad, jsonEsc(top).c_str(), tp);
+      char buf[640]; snprintf(buf, sizeof(buf), "{\"t\":%llu,\"ms\":%d,\"cpu\":%d,\"ram\":%d,\"top\":\"%s\",\"tp\":%d,\"disk\":%d,\"gpu\":%d,\"net\":%u,\"dtop\":\"%s\",\"dmb\":%d}\n", unix_ms, (int)ms, cpu, (int)m.dwMemoryLoad, jsonEsc(top).c_str(), tp, dk, gp, nk, jsonEsc(dtop).c_str(), dm);
       out(buf);
     }
     if (++tour >= 200) { // ~1 s : si l'application qui nous a lancés est fermée, on s'arrête

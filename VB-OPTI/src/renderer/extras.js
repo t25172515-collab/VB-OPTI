@@ -53,18 +53,29 @@ P.freeze = async () => {
   const sus = {}; h.forEach(x => { if (x.top) { const o = sus[x.top] || (sus[x.top] = { n: 0, cpu: 0 }); o.n++; o.cpu += x.cpu || 0; } });
   const top = Object.entries(sus).sort((a, b) => b[1].n - a[1].n).slice(0, 3);
   const cpuM = h.length ? Math.round(h.reduce((a, x) => a + (x.cpu || 0), 0) / h.length) : 0, ramM = h.length ? Math.round(h.reduce((a, x) => a + (x.ram || 0), 0) / h.length) : 0;
-  const conseils = !h.length ? [] : [
-    cpuM >= 85 ? 'Le processeur est presque saturé pendant les blocages : ferme les applications en fond (navigateur, Discord, lanceurs) ou active FPS Boost.' : '',
-    ramM >= 88 ? 'La mémoire est presque pleine : ferme des programmes ou baisse les textures du jeu.' : '',
-    cpuM < 85 && ramM < 88 ? "Le PC n'est pas saturé pendant les blocages : la cause est plutôt un pilote (carte graphique, réseau), le disque, ou un réglage du BIOS (fTPM, mode d'économie d'énergie). Vérifie la page BIOS et mets le pilote graphique à jour." : ''].filter(Boolean);
-  $('#page').innerHTML = head('SURVEILLANCE', 'Micro-freezes', "Repère les blocages de tout le PC de plus de 40 ms (pilote, disque, processeur saturé), même pendant un jeu, et dit qui travaillait à ce moment-là. Indicatif : ça ne mesure pas les FPS.") +
+  // cause probable de chaque blocage (même ordre de priorité que ce qu'un PC fait réellement : disque et mémoire d'abord, puis processeur et carte graphique)
+  const cause = x => x.disk >= 90 ? 'disque' : x.ram >= 92 ? 'memoire' : x.cpu >= 90 ? 'processeur' : x.gpu >= 97 ? 'gpu' : (x.disk != null || x.gpu != null || x.cpu != null) ? 'pilote' : '';
+  const NC = { disque: 'Disque saturé', memoire: 'Mémoire pleine', processeur: 'Processeur saturé', gpu: 'Carte graphique saturée', pilote: 'Rien de saturé (pilote, BIOS, économie d\'énergie)' };
+  const cc = {}; h.forEach(x => { const k = cause(x); if (k) cc[k] = (cc[k] || 0) + 1; });
+  const causes = Object.entries(cc).sort((a, b) => b[1] - a[1]);
+  const dsk = {}; h.forEach(x => { if (x.disk >= 90 && x.dtop) dsk[x.dtop] = (dsk[x.dtop] || 0) + 1; });
+  const dtop = Object.entries(dsk).sort((a, b) => b[1] - a[1])[0];
+  const CONS = {
+    disque: 'Le disque est saturé pendant des blocages' + (dtop ? ' (surtout à cause de ' + dtop[0] + ')' : '') + ' : mets le jeu sur un SSD, ferme les téléchargements et mises à jour en fond, et vérifie la page Santé du PC.',
+    memoire: 'La mémoire est presque pleine : ferme des programmes, baisse les textures du jeu ou augmente le fichier d\'échange Windows.',
+    processeur: 'Le processeur est saturé pendant les blocages : ferme les applications en fond (navigateur, Discord, lanceurs) ou active FPS Boost.',
+    gpu: 'La carte graphique est à fond pendant les blocages : baisse les graphismes du jeu (ombres, résolution) et vérifie ses températures.',
+    pilote: "Rien n'est saturé pendant ces blocages : la cause est plutôt un pilote (carte graphique, réseau), un réglage du BIOS (fTPM) ou l'économie d'énergie. Vérifie la page BIOS, le mode d'alimentation Windows et mets les pilotes à jour."};
+  const conseils = !h.length ? [] : causes.slice(0, 2).map(([k]) => CONS[k]).filter(Boolean);
+  $('#page').innerHTML = head('SURVEILLANCE', 'Micro-freezes', "Repère les blocages de tout le PC de plus de 40 ms (disque, mémoire, processeur, carte graphique ou pilote), même pendant un jeu, et indique la cause probable et qui travaillait à ce moment-là. Indicatif : ça ne mesure pas les FPS.") +
     `<div class="card"><label><input type="checkbox" id="fz" ${c.freeze ? 'checked' : ''}> <b>Activer la détection</b></label>
       <p class="mut">${!c.freeze ? 'Désactivée.' : et && et.natif ? '✔ Détecteur actif (noyau natif) : surveille en continu, sans toucher à tes jeux.' : 'Détecteur de base (blocages de plus de 0,7 s). Le noyau natif n\'est pas actif : mise à jour ou réinstallation de VB OPTI recommandée.'}</p></div>
     ${h.length ? `<div class="card"><b>Dernière heure : ${h.length} blocage${h.length > 1 ? 's' : ''}, le plus long ${Math.round(max)} ms</b>
       ${top.length ? `<ul>${top.map(([n, o]) => `<li><b>${E(n)}</b> travaillait lors de ${o.n} blocage${o.n > 1 ? 's' : ''} <small class="mut">(processeur à ${Math.round(o.cpu / o.n)} % en moyenne)</small></li>`).join('')}</ul>` : ''}
+      ${causes.length ? `<p><b>Causes probables :</b> ${causes.map(([k, n]) => `${E(NC[k])} <small class="mut">(${n})</small>`).join(' · ')}</p>` : ''}
       ${conseils.map(t => `<p class="mut">→ ${E(t)}</p>`).join('')}</div>` : ''}
     <div class="card"><b>Tout optimiser en un clic</b><p class="mut">Applique tous les réglages Windows recommandés pour le jeu (mode jeu, priorité, minuteur, effets visuels…). Un point de restauration est créé et tout reste réversible via l'Historique.</p><div class="row" style="justify-content:flex-start"><button class="b1" id="fo">Tout optimiser</button></div></div>
-    <div class="card"><ul>${[...f].reverse().slice(0, 60).map(x => `<li>${new Date(x.t).toLocaleTimeString('fr-BE')} — blocage de <b>${Math.round(x.ms)} ms</b>${x.cpu != null ? ` <small class="mut">· processeur ${x.cpu} % · mémoire ${x.ram} %${x.top ? ' · ' + E(x.top) : ''}${x.jeu ? ' · en jeu : ' + E(x.jeu) : ''}</small>` : ''}</li>`).join('') || '<li class="mut">Aucun blocage détecté.</li>'}</ul></div>`;
+    <div class="card"><ul>${[...f].reverse().slice(0, 60).map(x => `<li>${new Date(x.t).toLocaleTimeString('fr-BE')} — blocage de <b>${Math.round(x.ms)} ms</b>${x.cpu != null ? ` <small class="mut">· processeur ${x.cpu} % · mémoire ${x.ram} %${x.disk >= 0 ? ' · disque ' + x.disk + ' %' : ''}${x.gpu >= 0 ? ' · carte graphique ' + x.gpu + ' %' : ''}${x.top ? ' · ' + E(x.top) : ''}${cause(x) ? ' · <b>' + E(NC[cause(x)].split(' (')[0]) + '</b>' : ''}${x.jeu ? ' · en jeu : ' + E(x.jeu) : ''}</small>` : ''}</li>`).join('') || '<li class="mut">Aucun blocage détecté.</li>'}</ul></div>`;
   $('#fz').onchange = async e => { await api('fpsSet', { freeze: e.target.checked }); setTimeout(() => go('freeze'), 600); };
   $('#fo').onclick = async () => {
     const pl = await api('plan'); if (!pl.length) return modal('Déjà optimisé', '<p>Aucun changement nécessaire côté Windows. Si ça freeze encore, regarde les conseils ci-dessus ou la page BIOS.</p>', 'OK', '');
@@ -80,6 +91,12 @@ P.reseau = async () => {
   $('#pg').onclick = async () => { $('#pr').textContent = '…'; const m = await api('ping'); $('#pr').textContent = m == null ? 'Échec' : Math.round(m) + ' ms'; };
   $('#bn').onclick = async () => { $('#bo').textContent = 'Test en cours…'; const r = await api('dnsBench'); $('#bo').textContent = Object.entries(r).map(([k, v]) => `${k} : ${v == null ? 'n/d' : v + ' ms'}`).join(' · '); };
   document.querySelectorAll('#page [data-d]').forEach(b => b.onclick = async () => { if (await modal('Changer de DNS', '<p>Le DNS de tes cartes réseau actives sera modifié (réversible avec « Remettre automatique »).</p>')) { await api('dnsSet', b.dataset.d); go('reseau'); } });
+  $('#page').insertAdjacentHTML('beforeend', '<div class="card" id="cd"><b>Carte réseau</b><p class="mut">Vérification de l\'économie d\'énergie de ta carte (cause fréquente de coupures de quelques secondes, surtout avec les puces Realtek)…</p></div>');
+  const cd = await api('carteEtat'); if (!$('#cd')) return;
+  const cp = cd.problemes || [];
+  $('#cd').innerHTML = '<b>Carte réseau</b>' + (!cd.cartes || !cd.cartes.length ? '<p class="mut">Aucune carte réseau physique active détectée.</p>' : !cp.length ? `<p>✔ ${cd.cartes.map(c => E(c.d)).join(', ')} : aucune économie d\'énergie qui risque de la faire décrocher.</p>` : `<p><b>${cp.map(c => E(c.d)).join(', ')}</b> peut se couper pour économiser l\'énergie${cp.some(c => c.adv.length) ? ' (' + E(cp.flatMap(c => c.adv).join(', ')) + ')' : ''}. C\'est une cause fréquente de coupures de quelques secondes en jeu.</p><div class="row" style="justify-content:flex-start"><button class="b1" id="cf">Corriger</button></div>`) + (cd.sauvegarde ? '<div class="row" style="justify-content:flex-start;margin-top:8px"><button class="b2" id="cr">Remettre comme avant</button></div>' : '');
+  if ($('#cf')) $('#cf').onclick = async () => { if (!await modal('Carte réseau', '<p>Désactive l\'économie d\'énergie de ta carte réseau. <b>La connexion coupe 2 à 3 secondes</b> le temps de la redémarrer. Réversible avec « Remettre comme avant ».</p>', 'Corriger')) return; ok((await api('carteCorriger')) ? 'Carte réseau corrigée.' : 'Rien n\'a pu être modifié.'); go('reseau'); };
+  if ($('#cr')) $('#cr').onclick = async () => { ok((await api('carteRestaurer')) ? 'Réglages remis comme avant.' : 'Rien à remettre.'); go('reseau'); };
 };
 P.disque = async () => {
   $('#page').innerHTML = head('NETTOYAGE', 'Analyse disque', 'Taille de tes dossiers principaux (peut prendre un moment).') + '<div class="card" id="dl"></div>';
@@ -202,7 +219,7 @@ P.infos = async () => {
   <p><label><input type="checkbox" data-p2="simu" ${p.simu ? 'checked' : ''}> Mode simulation (montre ce qui changerait, sans rien modifier)</label></p>
   <p><label><input type="checkbox" data-p2="raccourci" ${p.raccourci ? 'checked' : ''}> Raccourcis globaux : Ctrl+Alt+V afficher/masquer VB OPTI · Ctrl+Alt+O afficher/retirer l'overlay</label></p>
   <p>Couleur : ${TH.map(c => `<button class="sw" data-th="${c}" style="background:${c}"></button>`).join('')}</p>
-  <div class="row" style="justify-content:flex-start;flex-wrap:wrap"><button class="b2" onclick="go('overlay')">Réglages de l'overlay</button><button class="b2" onclick="go('fivem')">Boost à fond (jeux)</button><button class="b2" id="at">Vérifier ce PC</button><button class="b2" id="ex">Exporter mes réglages</button><button class="b2" id="im">Importer des réglages</button><button class="b2" id="jx">Exporter le journal d'erreurs</button><button class="b2" id="je">Effacer le journal</button></div></div>`);
+  <div class="row" style="justify-content:flex-start;flex-wrap:wrap"><button class="b2" onclick="go('overlay')">Réglages de l'overlay</button><button class="b2" onclick="go('fivem')">Boost à fond (jeux)</button><button class="b2" id="at">Vérifier ce PC</button><button class="b2" id="ex">Exporter mes réglages</button><button class="b2" id="im">Importer des réglages</button><button class="b2" id="rx">Rapport de diagnostic</button><button class="b2" id="jx">Exporter le journal d'erreurs</button><button class="b2" id="je">Effacer le journal</button></div></div>`);
   document.querySelectorAll('#page [data-p2]').forEach(c => c.onchange = async () => { const r = await api('prefsSet', { [c.dataset.p2]: c.checked }); if (r.err) { ok(r.err); c.checked = !c.checked; } else applyPrefs(r); });
   document.querySelectorAll('#page [data-th]').forEach(b => b.onclick = async () => applyPrefs(await api('prefsSet', { theme: b.dataset.th })));
   $('#at').onclick = () => autoTest(false);
@@ -211,6 +228,7 @@ P.infos = async () => {
     if (!r.diff.length) return ok('Réglages importés. Les réglages Windows sont déjà identiques.');
     if (await modal('Importer', `<p>Profils et préférences importés. Réglages Windows différents :</p><ul>${r.diff.map(x => `<li>${OPT[x.k].t} : ${lib(x.k, x.de)} → <b>${lib(x.k, x.a)}</b></li>`).join('')}</ul><p>Les appliquer ?</p>`, 'Appliquer')) { await api('importAppliquer', r.diff); ok('Appliqué.'); } };
   $('#jx').onclick = async () => { if (await api('journalExporter')) ok("Journal enregistré. Relis-le avant de l'envoyer : il peut contenir des chemins de ton PC."); };
+  if ($('#rx')) $('#rx').onclick = async () => { if (await api('rapportExporter')) ok("Rapport enregistré. Relis-le avant de l'envoyer : il peut contenir des chemins de ton PC."); };
   $('#je').onclick = async () => { await api('journalEffacer'); ok('Journal effacé.'); };
 };
 

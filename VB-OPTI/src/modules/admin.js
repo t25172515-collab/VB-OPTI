@@ -56,10 +56,12 @@ module.exports = ({ store, journal, API }) => {
         const l = Array.isArray(r.j) ? r.j : []; liste.push(...l);
         if (l.length < 1000) break; apres = l[l.length - 1].user.id;
       }
-      const pro = liste.filter(m => (m.roles || []).includes(String(CFG.roleId))).map(m => { const u = m.user || {};
-        return { id: u.id, nom: m.nick || u.global_name || u.username || '?', pseudo: u.username || '', avatar: u.avatar && u.id ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64` : null, depuis: m.joined_at || null, bot: !!u.bot }; })
-        .filter(m => !m.bot).sort((a, b) => a.nom.localeCompare(b.nom));
-      return { ok: true, serveur: g.j.name, total: g.j.approximate_member_count || liste.length, pro };
+      const R = String(CFG.roleId);
+      const tous = liste.filter(m => m.user && !m.user.bot).map(m => { const u = m.user;
+        return { id: u.id, nom: m.nick || u.global_name || u.username || '?', pseudo: u.username || '', avatar: u.avatar && u.id ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=128` : null, depuis: m.joined_at || null, pro: (m.roles || []).includes(R) }; })
+        .sort((a, b) => (b.pro - a.pro) || a.nom.localeCompare(b.nom));
+      const pro = tous.filter(m => m.pro);
+      return { ok: true, serveur: g.j.name, total: g.j.approximate_member_count || liste.length, pro, membres: tous.slice(0, 300) };
     },
     async adminRetirer(uid) {
       if (!garde()) return REFUS; if (!id(uid)) return { ok: false, t: 'Identifiant invalide.' };

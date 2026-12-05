@@ -546,3 +546,17 @@ h2{font-size:15.5px}
 /* animations courtes et sobres */
 #page.in .fxi{animation-duration:.4s!important;animation-delay:calc(min(var(--i,0),5)*35ms)!important}
 .box{animation-duration:.25s}
+
+/* v2.24 — menu : au survol, plus d'icône blanche ni de soulignement, juste le texte un peu plus clair */
+#nav a:not(.on):hover .mi{background:linear-gradient(145deg,#2a2c31,#1b1c20)!important;border-color:rgba(255,255,255,.1)!important;box-shadow:none!important}
+#nav a:not(.on):hover .mi svg{stroke:#cfd2d8!important}
+#nav a:hover .l{background-size:0 0!important;text-decoration:none!important}
+#nav a:hover{background:transparent!important;color:#fff}
+
+/* profils Discord (onglet Admin) */
+.dg{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
+.dp{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid #2a2c34;border-radius:14px;background:#17181c}
+.dp img{width:46px;height:46px;border-radius:50%;object-fit:cover;flex:none;background:#222}
+.dn{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.dn b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dn small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.dl{display:flex;align-items:center;gap:8px;min-width:0}.dl b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dl .pill{flex:none;font-size:10px;padding:1px 8px}

@@ -339,6 +339,19 @@ const API = {
     if (r.canceled || !r.filePath) return false;
     fs.writeFileSync(r.filePath, `VB OPTI ${app.getVersion()} · Electron ${process.versions.electron} · Windows ${os.release()}\r\n` + (journal.lire() || '(journal vide)'), 'utf8'); return true;
   },
+  async rapportExporter() {
+    const r = await dialog.showSaveDialog(win, { defaultPath: 'rapport-vb-opti.txt', filters: [{ name: 'Texte', extensions: ['txt'] }] });
+    if (r.canceled || !r.filePath) return false;
+    const L = [], add = (t) => L.push(t);
+    add(`VB OPTI ${app.getVersion()} · Electron ${process.versions.electron} · Windows ${os.release()} · ${new Date().toLocaleString('fr-BE')}`);
+    try { const f = API.fpsGet(); add('FPS Boost : ' + (f.actif ? 'actif' : 'inactif') + ' · Sans délai : ' + (f.lat ? 'oui' : 'non') + ' · détection micro-freezes : ' + (f.freeze ? 'oui' : 'non')); } catch {}
+    try { const c = await API.coreEtat(); add('Noyau natif : ' + JSON.stringify(c)); } catch {}
+    try { const e = await R.etat(); add('Réglages Windows : ' + JSON.stringify(e)); } catch {}
+    try { const fz = (await API.freezes()).filter(x => x.t > Date.now() - 3600e3); add(`Micro-freezes (dernière heure) : ${fz.length}`); fz.slice(-30).forEach(x => add('  ' + new Date(x.t).toLocaleTimeString('fr-BE') + ' ' + Math.round(x.ms) + ' ms cpu ' + x.cpu + ' ram ' + x.ram + ' disque ' + x.disk + ' gpu ' + x.gpu + ' ' + (x.top || ''))); } catch {}
+    try { const c = await API.carteEtat(); add('Cartes réseau : ' + JSON.stringify(c)); } catch {}
+    add('--- Journal ---'); add(journal.lire() || '(journal vide)');
+    fs.writeFileSync(r.filePath, L.join('\r\n'), 'utf8'); return true;
+  },
   journalEffacer: () => { journal.effacer(); return true; },
   async donneesReglages() {
     const f = API.fpsGet(), p = API.prefsGet();
@@ -406,6 +419,7 @@ const API = {
 Object.assign(API, require('./modules/jeux2')({ ps, si, store, API, GAMES }));
 Object.assign(API, require('./modules/extras')({ ps, si, store, R, GAMES, API, shell, dialog, getWin: () => win, notify: (t, b) => { if ((store.get('prefs') || {}).notif !== false) new Notification({ title: t, body: b, icon: ICONE_NOTIF, silent: false }).show(); } }));
 Object.assign(API, require('./modules/outils')({ ps, store, API }));
+Object.assign(API, require('./modules/carte')({ ps, store, API }));
 Object.assign(API, require('./modules/acces')({ store, journal, getWin: () => win, API }));
 Object.assign(API, require('./modules/admin')({ store, journal, API }));
 // PRO + : sans accès (rôle Discord), FPS Boost, Sans délai, etc. ne peuvent pas être activés (contrôle fait ici, pas seulement dans l'interface)

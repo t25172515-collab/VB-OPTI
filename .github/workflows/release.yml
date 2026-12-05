@@ -1,0 +1,68 @@
+# Publication automatique : à chaque push, si le numéro de version dans package.json est NOUVEAU,
+# GitHub fabrique l'installeur (VB-OPTI-Setup.exe) et crée la release tout seul.
+name: Publier une version
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Trouver le projet et sa version
+        id: info
+        shell: bash
+        run: |
+          PKG=$(find . -maxdepth 2 -name package.json -not -path '*/node_modules/*' | head -1)
+          DIR=$(dirname "$PKG")
+          VER=$(node -p "require('$PKG').version")
+          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          echo "Projet : $DIR - version $VER"
+
+      - name: Cette version existe-t-elle déjà ?
+        id: deja
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.info.outputs.ver }}" >/dev/null 2>&1 || gh release view "v${{ steps.info.outputs.ver }}" >/dev/null 2>&1; then
+            echo "existe=oui" >> "$GITHUB_OUTPUT"
+            echo "La version ${{ steps.info.outputs.ver }} est déjà publiée : rien à faire."
+          else
+            echo "existe=non" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.deja.outputs.existe == 'non'
+        with:
+          node-version: 20
+
+      - name: Installer les outils
+        if: steps.deja.outputs.existe == 'non'
+        working-directory: ${{ steps.info.outputs.dir }}
+        run: npm install
+
+      - name: Fabriquer l'installeur
+        if: steps.deja.outputs.existe == 'non'
+        working-directory: ${{ steps.info.outputs.dir }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --win nsis --publish never
+
+      - name: Publier la release
+        if: steps.deja.outputs.existe == 'non'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.info.outputs.ver }}" "${{ steps.info.outputs.dir }}/dist/VB-OPTI-Setup.exe" \
+            --title "VB OPTI ${{ steps.info.outputs.ver }}" \
+            --notes "VB OPTI ${{ steps.info.outputs.ver }}" --latest

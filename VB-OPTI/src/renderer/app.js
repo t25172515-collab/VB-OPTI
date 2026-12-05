@@ -8,8 +8,8 @@ const LECT = new Set(['grInfo', 'grPlan', 'majInfo', 'etat', 'jeux', 'jeuxInfo',
 // et on relit en arrière-plan ; si Windows donne autre chose, la page se met à jour toute seule. Toute modification vide ce cache.
 const SWR = new Set(['etat', 'jeux', 'jeuxInfo', 'grInfo', 'parties', 'fpsGet', 'ovGet', 'demarrageListe']), CACHE = {}, NOCLEAR = new Set(['piloteEtat', 'disquesEtat', 'vitesseTest', 'machine', 'compte', 'live', 'win', 'ping', 'temps', 'latence', 'prenom', 'jeuxIcones', 'consent', 'init', 'prefsGet', 'autotest', 'jsErreur', 'vbFluidite']); let PAGE = 'dash';
 const erreur = (titre, detail) => { const d = String(detail || 'Erreur inconnue').replace(/^Error invoking remote method 'api': (Error: )?/, '');
-  return modal('⚠ ' + E(titre), `<p>${E(d)}</p><p class="mut">Rien n'a été cassé : les réglages déjà appliqués restent annulables dans « Historique ».</p><p><button class="b2" id="ce">📋 Copier l'erreur</button></p>`, 'OK', '');
-  const b = document.getElementById('ce'); if (b) b.onclick = () => { try { navigator.clipboard.writeText('VB OPTI ' + titre + ' : ' + d); b.textContent = '✔ Copié'; } catch {} }; };
+  const pr = modal('⚠ ' + E(titre), `<p>${E(d).replace(/\n/g, '<br>')}</p><p class="mut">Rien n'a été cassé : les réglages déjà appliqués restent annulables dans « Historique ».</p><p><button class="b2" id="ce">📋 Copier l'erreur</button></p>`, 'OK', '');
+  setTimeout(() => { const b = document.getElementById('ce'); if (b) b.onclick = () => { try { navigator.clipboard.writeText('VB OPTI ' + titre + ' : ' + d); b.textContent = '✔ Copié'; } catch {} }; }, 0); return pr; };
 const MUET = new Set(['live', 'temps', 'latence', 'ping', 'win', 'jsErreur', 'prenom', 'jeuxIcones', 'consent', 'init', 'prefsGet', 'autotest', 'vbFluidite', 'pmEtat']);
 const api = (n, a) => {
   if (!LECT.has(n)) { if (!NOCLEAR.has(n)) for (const k in CACHE) delete CACHE[k]; const p = window.vb.api(n, a); return MUET.has(n) ? p : p.catch(e => { try { window.vb.api('jsErreur', 'action ' + n + ' : ' + e); } catch {} erreur('Action impossible (' + n + ')', e && e.message || e); throw e; }); }

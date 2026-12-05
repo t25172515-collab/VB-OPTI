@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path'), os = require('os');
 const { exec } = require('child_process');
 const simu = require('./simu'), journal = require('./journal');
 
-const DEPOT = 't25172515-collab/VB-OPTI'; // dépôt GitHub des mises à jour (modifiable dans la page Mises à jour)
+const DEPOT = 't25172515-collab/VB-OPTI'; // dépôt GitHub des mises à jour (fixe : les utilisateurs n'ont rien à régler)
 let TC = { t: 0, v: null };
 module.exports = ({ ps, si, store, API, GAMES }) => {
   const APPDATA = process.env.APPDATA || '', LA = process.env.LOCALAPPDATA || '';
@@ -107,10 +107,10 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
     alerteSon: () => { try { shell.beep(); } catch {} },
 
     // ---------- 4) Mises à jour (uniquement quand tu cliques) ----------
-    majInfo: () => ({ version: app.getVersion(), depot: (store.get('prefs') || {}).depot || DEPOT }),
-    majDepot(d) { d = String(d || '').trim(); if (d && !/^[\w.-]+\/[\w.-]+$/.test(d)) return false; store.set('prefs', { ...(store.get('prefs') || {}), depot: d }); return true; },
+    majInfo: () => ({ version: app.getVersion(), depot: DEPOT }),
+    majDepot: () => true,
     async majVerif() {
-      const d = (store.get('prefs') || {}).depot || DEPOT; if (!d) return { err: 'depot' };
+      const d = DEPOT;
       try {
         const r = await net.fetch(`https://api.github.com/repos/${d}/releases/latest`, { headers: { 'User-Agent': 'VB-OPTI', Accept: 'application/vnd.github+json' } });
         if (r.status === 404) return { err: 'aucune' }; if (!r.ok) return { err: 'http' + r.status };

@@ -191,11 +191,30 @@ const API = {
     if (!r.photo) try { const d = path.join(process.env.PROGRAMDATA || 'C:\\ProgramData', 'Microsoft', 'User Account Pictures'); const f = [u + '.png', u + '.jpg', 'user-192.png', 'user.png'].find(x => fs.existsSync(path.join(d, x))); if (f) { const b = fs.readFileSync(path.join(d, f)); r.photo = 'data:' + mime(b) + ';base64,' + b.toString('base64'); } } catch {}
     return (compteC = r);
   },
-  async biosRedemarrer() { // redémarre le PC directement dans le menu du BIOS/UEFI (10 s, annulable)
+  async biosRedemarrer() { // redémarre le PC dans le BIOS/UEFI (10 s, annulable). Trois méthodes, essayées dans l'ordre, jusqu'à ce que Windows en accepte une.
     if (process.platform !== 'win32') return { ok: false, t: 'Disponible seulement sous Windows.' };
-    return new Promise(r => execFile('shutdown', ['/r', '/fw', '/t', '10', '/c', 'VB OPTI : redémarrage dans le BIOS'], { windowsHide: true }, (e, o, er) => r(e ? { ok: false, t: /1/.test(String(e.code)) || /fw|firmware|micrologiciel/i.test(String(er)) ? 'Ce PC ne démarre pas en UEFI, ou Windows refuse. Redémarre et appuie sur Suppr ou F2 au démarrage.' : 'Windows a refusé : ' + String(er || e.message).trim().slice(0, 150) } : { ok: true })));
+    const sys = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'), sd = path.join(sys, 'shutdown.exe');
+    const lance = (exe, args) => new Promise(r => execFile(exe, args, { windowsHide: true, timeout: 20000 }, (e, o, er) => r(e ? { ok: false, msg: String(er || o || e.message).replace(/\s+/g, ' ').trim().slice(0, 160) } : { ok: true, msg: String(o || '').trim() })));
+    const psEnc = (script) => lance(path.join(sys, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')]);
+    const essais = [];
+    await lance(sd, ['/a']); // annule un redémarrage déjà programmé
+    // 1) méthode directe de Windows
+    const a = await lance(sd, ['/r', '/fw', '/t', '10']); if (a.ok) { journal.ecrire('Redémarrage BIOS : méthode directe'); return { ok: true, mode: 'fw' }; } essais.push('directe : ' + a.msg);
+    // 2) on demande nous-mêmes au firmware (UEFI) d'ouvrir son menu au prochain démarrage, puis on redémarre normalement
+    const FW = "$sig='[DllImport(\"kernel32.dll\",SetLastError=true)] public static extern uint GetFirmwareEnvironmentVariable(string n,string g,byte[] b,uint s);[DllImport(\"kernel32.dll\",SetLastError=true)] public static extern bool SetFirmwareEnvironmentVariable(string n,string g,byte[] b,uint s);[DllImport(\"advapi32.dll\",SetLastError=true)] public static extern bool OpenProcessToken(IntPtr h,uint a,out IntPtr t);[DllImport(\"advapi32.dll\",SetLastError=true)] public static extern bool LookupPrivilegeValue(string s,string n,out long l);[DllImport(\"advapi32.dll\",SetLastError=true)] public static extern bool AdjustTokenPrivileges(IntPtr t,bool d,ref TP n,int l,IntPtr p,IntPtr r);[StructLayout(LayoutKind.Sequential,Pack=1)] public struct TP{public int C;public long L;public int A;}';"
+      + "Add-Type -MemberDefinition $sig -Name FW -Namespace VB;$t=[IntPtr]::Zero;[VB.FW]::OpenProcessToken((Get-Process -Id $PID).Handle,0x28,[ref]$t)|Out-Null;$l=0L;[VB.FW]::LookupPrivilegeValue($null,'SeSystemEnvironmentPrivilege',[ref]$l)|Out-Null;"
+      + "$tp=New-Object VB.FW+TP;$tp.C=1;$tp.L=$l;$tp.A=2;[VB.FW]::AdjustTokenPrivileges($t,$false,[ref]$tp,0,[IntPtr]::Zero,[IntPtr]::Zero)|Out-Null;"
+      + "$g='{8be4df61-93ca-11d2-aa0d-00e098032b8c}';$b=New-Object byte[] 8;[void][VB.FW]::GetFirmwareEnvironmentVariable('OsIndications',$g,$b,8);$v=[BitConverter]::ToUInt64($b,0) -bor 1;"
+      + "if([VB.FW]::SetFirmwareEnvironmentVariable('OsIndications',$g,[BitConverter]::GetBytes([uint64]$v),8)){'OK'}else{'ERR '+[Runtime.InteropServices.Marshal]::GetLastWin32Error()}";
+    const f = await psEnc(FW);
+    if (f.ok && /OK/.test(f.msg)) { const r = await lance(sd, ['/r', '/t', '10']); if (r.ok) { journal.ecrire('Redémarrage BIOS : variable UEFI'); return { ok: true, mode: 'fw' }; } essais.push('reboot : ' + r.msg); }
+    else essais.push('UEFI : ' + (f.msg || 'refusé'));
+    // 3) menu bleu de Windows (Dépanner → Paramètres du micrologiciel UEFI)
+    const c = await lance(sd, ['/r', '/o', '/t', '10']); if (c.ok) { journal.ecrire('Redémarrage BIOS : menu bleu (' + essais.join(' | ') + ')'); return { ok: true, mode: 'menu' }; } essais.push('menu bleu : ' + c.msg);
+    journal.ecrire('Redémarrage BIOS impossible : ' + essais.join(' | '));
+    return { ok: false, t: 'Windows a refusé les 3 méthodes de redémarrage dans le BIOS.\n' + essais.join('\n') + '\n\nSolution sûre : redémarre normalement et appuie sur Suppr (MSI) au tout début du démarrage.' };
   },
-  async biosAnnuler() { return new Promise(r => execFile('shutdown', ['/a'], { windowsHide: true }, e => r(!e))); },
+  async biosAnnuler() { return new Promise(r => execFile(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'shutdown.exe'), ['/a'], { windowsHide: true }, e => r(!e))); },
   async redemarrer() { return new Promise(r => execFile('shutdown', ['/r', '/t', '30', '/c', 'VB OPTI : redémarrage pour finir de régler ton PC'], { windowsHide: true }, e => r(!e))); },
   async live() {
     if (enJeu && liveCache.v && Date.now() - liveCache.t < 5000) return liveCache.v;
@@ -294,11 +313,11 @@ const API = {
     return c; },
   async prefsSet(p) {
     const c = { ...API.prefsGet() };
-    for (const k of ['tray', 'autostart', 'notif', 'test', 'simu', 'raccourci', 'fluide']) if (typeof p[k] === 'boolean') c[k] = p[k];
+    for (const k of ['tray', 'autostart', 'notif', 'test', 'simu', 'raccourci', 'fluide', 'garde']) if (typeof p[k] === 'boolean') c[k] = p[k];
     if (THEMES.includes(p.theme)) c.theme = p.theme;
     if (typeof p.autostart === 'boolean') {
       if (!app.isPackaged) return { err: "Disponible uniquement dans l'application installée (.exe)." };
-      const ok = await new Promise(r => execFile('schtasks', p.autostart ? ['/Create', '/TN', 'VB OPTI', '/TR', `"${process.execPath}"`, '/SC', 'ONLOGON', '/RL', 'HIGHEST', '/F'] : ['/Delete', '/TN', 'VB OPTI', '/F'], { windowsHide: true }, e => r(!e)));
+      const ok = await new Promise(r => execFile('schtasks', p.autostart ? ['/Create', '/TN', 'VB OPTI', '/TR', `"${process.execPath}" --cache`, '/SC', 'ONLOGON', '/RL', 'HIGHEST', '/F'] : ['/Delete', '/TN', 'VB OPTI', '/F'], { windowsHide: true }, e => r(!e)));
       if (!ok) return { err: 'Windows a refusé la modification (lance VB OPTI en administrateur).' };
     }
     store.set('prefs', c); if (typeof p.raccourci === 'boolean') appliquerRaccourci(c); return c;
@@ -401,13 +420,26 @@ const nettoAuto = async () => { try { const c = API.nettoAutoGet(); if (!c.actif
   c.dernier = Date.now(); store.set('nettoAuto', c); journal.ecrire('Nettoyage automatique : ' + Math.round(t / 1048576) + ' Mo');
   if ((store.get('prefs') || {}).notif !== false) new Notification({ title: 'Nettoyage automatique', body: Math.round(t / 1048576) + ' Mo de fichiers temporaires supprimés.', icon: ICONE_NOTIF }).show(); } catch (e) { journal.ecrire('Nettoyage auto : ' + e); } };
 setTimeout(nettoAuto, 180000); setInterval(nettoAuto, 6 * 3600 * 1000);
+// Gardien des réglages : tes réglages Windows restent appliqués même appli fermée ou PC éteint (ce sont de vrais réglages Windows).
+// Si Windows (mise à jour, par exemple) en change un, VB OPTI le remet et te le dit. Désactivable. Jamais pendant un jeu.
+const DELIB = ['manuel', '1clic', 'reapply', 'import'], NOMS = { power: "Plan d'alimentation", gamemode: 'Mode Jeu', dvr: 'Game DVR', ptherm: 'Économie d\'énergie des applis', prio: 'Priorité des programmes', timer: 'Minuteur système', souris: 'Souris', nagle: 'Réseau', cpumin: 'Processeur', hags: 'Carte graphique (HAGS)', transp: 'Transparence', visual: 'Effets visuels' };
+const voulu = () => { const o = {}; for (const x of (store.get('hist') || [])) { if (DELIB.includes(x.src)) o[x.k] = x.apres; else if (x.src === 'defauts') delete o[x.k]; } return o; };
+let gardeOcc = false;
+const garde = async () => { if (gardeOcc) return; gardeOcc = true; try {
+  const p = API.prefsGet(); if (p.garde === false || p.simu || simu.actif() || global.VB_JEU) return;
+  const v = voulu(), ks = Object.keys(v).filter(k => v[k] !== 'perso'); if (!ks.length) return;
+  const e = await R.etat(true), rev = []; for (const k of ks) if (e[k] !== undefined && e[k] !== v[k] && !global.VB_JEU) { if (await R.appliquer(k, v[k], 'garde')) rev.push(NOMS[k] || k); }
+  if (rev.length) { journal.ecrire('Gardien : réglage(s) remis : ' + rev.join(', ')); if (p.notif !== false) new Notification({ title: 'Réglages remis', body: 'Windows avait changé : ' + rev.join(', ') + '. VB OPTI les a remis comme tu les voulais.', icon: ICONE_NOTIF }).show(); }
+} catch (e) { journal.ecrire('Gardien : ' + e); } finally { gardeOcc = false; } };
+API.gardeEtat = () => ({ garde: API.prefsGet().garde !== false, autostart: !!API.prefsGet().autostart, n: Object.keys(voulu()).length });
+setTimeout(garde, 25000); setInterval(garde, 30 * 60 * 1000);
 app.whenReady().then(() => {
   if (process.argv.includes('--restaurer-tout')) { // lancé par le désinstallateur, seulement si tu as répondu Oui
     setTimeout(() => app.exit(0), 90000); (async () => { try { await API.toutRemettre(); } catch {} app.exit(0); })(); return;
   }
   win = new BrowserWindow({ width: 1280, height: 800, minWidth: 1000, minHeight: 650, frame: false, show: false, backgroundColor: '#000000',
     icon: path.join(__dirname, '../build/icon.ico'), webPreferences: { backgroundThrottling: false,  preload: path.join(__dirname, 'preload.js'), contextIsolation: true } });
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { if (!process.argv.includes('--cache')) win.show(); }); // lancé avec Windows : démarre discrètement dans la barre des tâches
   win.loadFile(path.join(__dirname, 'renderer/index.html'));
   R.etatComplet(true).catch(() => {}); specs().catch(() => {}); // préchauffage : le tableau de bord s'ouvre instantanément
   tray = new Tray(nativeImage.createFromPath(path.join(__dirname, '../build/icon.png')).resize({ width: 16, height: 16 }));

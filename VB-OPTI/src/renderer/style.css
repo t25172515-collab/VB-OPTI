@@ -482,3 +482,67 @@ li{transition:transform .2s var(--spring)}
 
 /* v2.21 — le menu ne bouge jamais au survol : ni inclinaison, ni glissement */
 #nav a:hover,#nav a:hover .mi{transform:none!important;rotate:none!important}
+
+/* ===== v2.22 — plus léger et plus stylé ===== */
+/* LÉGER : plus aucune animation qui tourne en permanence, plus de filtres coûteux */
+.hero,.sc,.live>b.ok{animation:none!important}
+.mtr:not(.run) .go:not(:disabled){animation:none}
+.mtr:not(.run):not(.fin) .mtr-b{animation:none}
+.mtr-f,.mtr-d{filter:none}
+.mtr-d{stroke:#fff4;stroke-width:6}
+.card::after{display:none}
+.card:hover::after{opacity:0}
+#page>*:not(.fxi){content-visibility:auto;contain-intrinsic-size:auto 200px}
+img{content-visibility:auto}
+.card,.box,.gs div,.ck,#nav a{will-change:auto}
+/* STYLÉ : cartes en verre sombre, filet lumineux en haut, coins plus doux */
+:root{--ac2:#7cf0b8;--edge:#ffffff14}
+.card{border-radius:18px;border:1px solid #2a2c34;background:linear-gradient(180deg,#1d1f25,#15161a);box-shadow:0 1px 0 #ffffff10 inset,0 10px 28px -14px #000c;transition:border-color .25s,transform .25s var(--spring),box-shadow .25s}
+.card::before{content:'';position:absolute;left:18px;right:18px;top:0;height:1px;background:linear-gradient(90deg,transparent,#ffffff3a,transparent);pointer-events:none}
+.card:hover{border-color:#3d404a;box-shadow:0 1px 0 #ffffff14 inset,0 16px 34px -16px #000}
+/* titres : plus grands, serrés, avec un petit trait d'accent */
+.top h1{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1.15}
+.top h1::after{content:'';display:block;width:34px;height:3px;border-radius:3px;margin-top:10px;background:linear-gradient(90deg,var(--ok),transparent)}
+h2{letter-spacing:-.01em}
+.top small,.mtr-t small,#nav h4{text-transform:uppercase;letter-spacing:.14em;font-size:10.5px}
+/* menu : entrée active avec léger dégradé et icône éclairée */
+#nav a{border-radius:12px;transition:background .2s,color .2s}
+#nav a.on{background:linear-gradient(90deg,#ffffff18,#ffffff06);box-shadow:inset 0 0 0 1px #ffffff12}
+#nav a.on .mi{color:#fff}
+/* boutons : pilule nette, relief discret */
+.b1{border-radius:999px;padding:11px 22px;font-weight:800;letter-spacing:.01em;box-shadow:0 8px 22px -10px color-mix(in srgb,var(--ac) 70%,transparent)}
+.b2{border-radius:999px;border:1px solid #ffffff14;background:#22242b}
+.b2:hover{background:#2c2f38;border-color:#ffffff24}
+select,input:not([type=checkbox]){border-radius:12px;border:1px solid #2f323b;background:#15161a;transition:border-color .2s,box-shadow .2s}
+select:focus,input:focus{outline:none;border-color:#ffffff55;box-shadow:0 0 0 3px #ffffff12}
+/* pastilles et listes */
+.pill{border-radius:999px;font-weight:700;letter-spacing:.01em}
+.gs div{border-radius:14px;border:1px solid #ffffff0d}
+.ck{border-radius:12px}
+::-webkit-scrollbar{width:10px}::-webkit-scrollbar-thumb{border-radius:10px}
+
+/* ===== v2.23 — plus compact et plus léger ===== */
+body{font-size:13px;line-height:1.5}
+.b1,.b2,button.b1,button.b2{padding:7px 15px!important;font-size:12.5px!important;border-radius:999px}
+.b1{box-shadow:none}
+.b1:not(:disabled):hover{box-shadow:none}
+.mtr .go{padding:9px 20px;font-size:13px}
+select,input:not([type=checkbox]){padding:7px 11px;font-size:12.5px}
+input[type=checkbox]{width:32px;height:18px;vertical-align:-4px}
+input[type=checkbox]::after{width:12px;height:12px;left:3px;top:3px}
+input[type=checkbox]:checked::after{transform:translateX(14px)}
+.card{padding:14px 16px;margin-bottom:12px;border-radius:14px}
+.top h1{font-size:24px}
+.top h1::after{margin-top:7px;width:28px;height:2px}
+h2{font-size:15.5px}
+#page{padding:20px 26px}
+#nav a{padding:6px 10px;font-size:12.5px}
+#nav h4{font-size:10px}
+.pill{font-size:11px;padding:3px 10px}
+.gs div{padding:9px 12px}
+.ck{padding:7px 10px}
+.mtr{padding:18px 20px 14px;border-radius:18px}
+.mtr-t h2{font-size:19px}
+/* animations courtes et sobres */
+#page.in .fxi{animation-duration:.4s!important;animation-delay:calc(min(var(--i,0),5)*35ms)!important}
+.box{animation-duration:.25s}

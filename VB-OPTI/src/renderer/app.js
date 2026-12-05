@@ -44,7 +44,7 @@ OPT.souris = { t: 'Accélération de la souris', o: [['pose', 'Désactivée (pos
 OPT.nagle = { t: 'Algorithme de Nagle', o: [['pose', 'Désactivé (posé)'], ['absent', 'Activé (Windows)']] };
 let JG = 'FiveM';
 // Couleurs propres à chaque jeu + icônes lues sur le PC (cache) + bannière illustrée (motifs originaux, pas de logos)
-const GCOL = { FiveM: ['#ff8a2a', '#7a2200'], 'GTA V': ['#3ddc84', '#0a3d22'], VALORANT: ['#ff4655', '#4a0d16'], Fortnite: ['#9b7bff', '#1c3a8a'] };
+const GCOL = { FiveM: ['#ff8a2a', '#7a2200'], 'GTA V': ['#3ddc84', '#0a3d22'], VALORANT: ['#ff4655', '#4a0d16'], Fortnite: ['#9b7bff', '#1c3a8a'], 'Counter-Strike 2': ['#f5a623', '#3a2a0a'], 'Apex Legends': ['#e5322d', '#3a0b0a'], 'Call of Duty': ['#8aa05a', '#1c2410'], 'League of Legends': ['#c8aa6e', '#0a1e3a'], 'Rocket League': ['#2a8cff', '#0a1f4a'], 'Overwatch 2': ['#f99e1a', '#2a2f3a'], 'Rainbow Six Siege': ['#9aa3b0', '#1a1f28'], Rust: ['#c0502d', '#2a120a'], PUBG: ['#f2a900', '#2a2200'], 'Marvel Rivals': ['#ee3b3b', '#2a0a3a'], 'Dota 2': ['#d33b2c', '#2a0a0a'], 'Destiny 2': ['#7aa6d6', '#1a2330'], Roblox: ['#e2231a', '#222'], 'Escape from Tarkov': ['#b0a070', '#222'], 'Elden Ring': ['#d4af37', '#2a2210'], 'Cyberpunk 2077': ['#fcee0a', '#2a1a3a'], 'Red Dead Redemption 2': ['#b22222', '#2a1010'], 'Helldivers 2': ['#f2c200', '#1a1a1a'], 'Genshin Impact': ['#5fb6d6', '#1a2a4a'] };
 let ICO = null; const icones = () => ICO || (ICO = window.vb.api('jeuxIcones').catch(() => ({})).then(o => Object.assign(o || {}, { FiveM: 'fivem.png' })));
 const gBan = (nom, ico, sous) => { const [c1, c2] = GCOL[nom] || ['#777', '#222'];
   return `<div class="gb" style="--g1:${c1};--g2:${c2}" data-l="${E(nom[0])}"><i></i><div class="gn">${ico ? `<img class="gi" src="${ico}" alt="">` : `<div class="gi l">${E(nom[0])}</div>`}<div><b>${E(nom)}</b><small>${sous}</small></div></div></div>`; };
@@ -148,7 +148,7 @@ window.addEventListener('error', e => { try { window.vb.api('jsErreur', 'erreur 
 (async () => {
   try { window.vb.onMaj && window.vb.onMaj(async m => { // une nouvelle version existe : une seule question, puis tout est automatique
     if (!await modal('Nouvelle version ' + E(m.v), '<p>Une mise à jour de VB OPTI est disponible. VB OPTI la télécharge, l\'installe et se relance tout seul. Tes réglages sont gardés.</p>' + (m.notes ? '<p class="mut">' + E(m.notes).slice(0, 300).replace(/\n/g, '<br>') + '</p>' : ''), 'Mettre à jour', 'Plus tard')) return;
-    const r = await window.vb.api('majInstaller', { u: m.setup, silencieux: true }); }); } catch {}
+    const r = await window.majLance(m.setup); if (!r.ok) erreur('Mise à jour impossible', r.t); }); } catch {}
   try { window.vb.onJeu && window.vb.onJeu(on => document.documentElement.classList.toggle('enjeu', !!on)); } catch {}
   menu(); I = await api('init'); if ($('#ppn')) $('#ppn').textContent = I.prenom; api('compte').then(c => { CPT = c; appliquerCompte(); }).catch(() => {});
   if (!I.admin) { const d = document.createElement('div'); d.id = 'adm';

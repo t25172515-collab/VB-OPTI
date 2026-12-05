@@ -288,25 +288,25 @@ P.overlay = async () => {
     <div class="card"><b>Pour que ça marche dans ton jeu</b><ul><li>Mets le jeu en <b>fenêtré sans bordure</b> (ou « plein écran fenêtré »). Les modes plein écran exclusif cachent l'overlay.</li><li>Le CPU, GPU, RAM et le ping fonctionnent tout de suite. Le GPU peut afficher « n/d » sur certains PC.</li></ul></div>
     <div class="card"><b>FPS</b> <span class="${pm.present ? 'ok' : 'warn'}">${pm.present ? '● PresentMon détecté' : '● PresentMon absent : les FPS affichent « — »'}</span>
     <p class="mut">Windows ne donne pas les FPS d'un jeu sans outil dédié. VB OPTI utilise <b>PresentMon</b> (outil gratuit open source) s'il est présent : télécharge l'exe sur sa page GitHub (Releases), puis dépose-le dans le dossier ci-dessous. Il lit le rythme d'affichage Windows, sans rien injecter dans le jeu.</p>
-    <div class="row" style="justify-content:flex-start"><button class="b2" id="pd">Ouvrir la page de téléchargement</button><button class="b2" id="pf">Ouvrir le dossier PresentMon</button></div><p class="mut" id="pmi"></p></div>`;
+    <div class="row" style="justify-content:flex-start"><button class="b2" id="pf">Ouvrir le dossier PresentMon</button></div><p class="mut" id="pmi"></p></div>`;
   const save = (p) => api('ovSet', p);
   $('#oa').onchange = e => save({ actif: e.target.checked }); $('#ou').onchange = e => save({ auto: e.target.checked });
   document.querySelectorAll('#page [data-c]').forEach(b => b.onchange = () => save({ champs: { [b.dataset.c]: b.checked } }));
   $('#op').onchange = e => save({ pos: e.target.value }); $('#oo').onchange = e => save({ opacite: Number(e.target.value) });
   $('#oh').onchange = e => save({ hote: e.target.value.trim() });
   const maj = async () => { if (!$('#pmi')) return; const x = await api('pmEtat'); $('#pmi').textContent = 'État : ' + x.info + (x.fps ? ' · ' + x.fps + ' FPS' : ''); setTimeout(maj, 2000); }; maj();
-  $('#pd').onclick = () => api('ouvrir', 'presentmon'); $('#pf').onclick = () => api('pmDossier');
+  $('#pf').onclick = () => api('pmDossier');
 };
 
 // ===== Page « Mes jeux » : tes jeux, ton temps de jeu, lancement optimisé en un clic =====
 P.jeux = async () => {
   const [L, pa, IC] = await Promise.all([api('jeuxInfo'), api('parties'), icones()]);
   const stat = n => { const x = pa.filter(q => q.jeu === n), t = x.reduce((a, q) => a + (q.fin - q.debut), 0), l = x[x.length - 1]; return { n: x.length, t, l }; };
-  const tri = [...L].sort((a, b) => b.detecte - a.detecte);
+  const tri = L.filter(g => g.detecte || g.base).sort((a, b) => (b.enCours - a.enCours) || (b.detecte - a.detecte));
   $('#page').innerHTML = head('ESSENTIEL', 'Mes jeux', 'Lance un jeu avec ton PC déjà optimisé.') +
-    `<div class="gj">${tri.map(g => { const s = stat(g.nom); return `<div class="card ${g.detecte ? '' : 'off'}">${gBan(g.nom, IC[g.nom], g.detecte ? '● Détecté sur ce PC' : '○ Non détecté')}<div class="gc">
+    `<div class="gj">${tri.map(g => { const s = stat(g.nom); return `<div class="card ${g.detecte ? '' : 'off'}">${gBan(g.nom, IC[g.nom], g.enCours ? '● En cours de jeu' : g.detecte ? '● Détecté sur ce PC' : '○ Non détecté')}<div class="gc">
       ${s.n ? `<div class="gs"><div><small>PARTIES</small><b>${s.n}</b></div><div><small>TEMPS</small><b>${s.t ? dur(s.t) : '—'}</b></div><div><small>DERNIÈRE</small><b>${s.l ? new Date(s.l.fin).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' }) : '—'}</b></div></div>` : ''}
-      ${g.detecte ? `<div class="row"><button class="b1" data-l="${E(g.nom)}">▶ Lancer optimisé</button><details class="mn"><summary class="b2" title="Plus d'options">⋯</summary><div><a onclick="go('graph')">Graphismes</a><a onclick="go('fps')">Réglages du boost</a><a onclick="go('profils')">Profil du jeu</a></div></details></div>` : ''}</div></div>`; }).join('')}</div>`;
+      ${g.detecte ? `<div class="row">${g.lancer ? `<button class="b1" data-l="${E(g.nom)}">▶ Lancer optimisé</button>` : '<small style="opacity:.7">Lance-le comme d\'habitude : VB OPTI l\'optimise dès qu\'il démarre.</small>'}<details class="mn"><summary class="b2" title="Plus d'options">⋯</summary><div><a onclick="go('graph')">Graphismes</a><a onclick="go('fps')">Réglages du boost</a><a onclick="go('profils')">Profil du jeu</a></div></details></div>` : ''}</div></div>`; }).join('')}</div>`;
   document.querySelectorAll('#page [data-l]').forEach(b => b.onclick = async () => {
     const n = b.dataset.l, ok = await modal('Lancer ' + n + ' en mode optimisé', '<p>VB OPTI applique tes réglages de performance, puis lance le jeu. Tout est remis à la fermeture. Réversible via « Historique ».</p>', 'Lancer');
     if (!ok) return; const r = await api('modePartie', n); modal('Mode partie', `<p>${r ? 'Jeu lancé. Bonne partie !' : 'Lancement impossible (jeu introuvable).'}</p>`, 'OK', ''); });

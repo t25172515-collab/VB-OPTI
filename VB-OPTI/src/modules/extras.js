@@ -41,11 +41,12 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     for (const [p, n, t, v] of REG) { const o = await rd(p, n); if (norm(o) === norm(v)) continue; L.push({ p, n, t, o }); await wr(p, n, t, v); if (norm(await rd(p, n)) === norm(v)) ok++; }
     const pw = []; for (const [k, sub, st, v] of PW) { const o = await pwLire(sub, st); if (o !== null && o !== v) { pw.push({ k, sub, st, o }); await pwEcrire(sub, st, v); if ((await pwLire(sub, st)) === v) ok++; } }
     if (pw.length) await ps('powercfg /setactive SCHEME_CURRENT');
-    // (la fusion des paquets réseau n'est plus touchée : changer ce réglage peut couper la connexion une seconde)
-    const rsc = null;
+    // Fusion des paquets réseau (RSC) : coupée pendant le jeu = moins de latence réseau
+    let rsc = null; const r1 = await ps('(Get-NetOffloadGlobalSetting -EA SilentlyContinue).ReceiveSegmentCoalescing');
+    if (/^Enabled$/i.test(r1.out)) { await ps('Set-NetOffloadGlobalSetting -ReceiveSegmentCoalescing Disabled -EA SilentlyContinue'); if (/^Disabled$/i.test((await ps('(Get-NetOffloadGlobalSetting).ReceiveSegmentCoalescing')).out)) { rsc = 'Enabled'; ok++; } }
     // Le jeu utilise la carte graphique puissante (utile sur PC avec 2 cartes graphiques)
     let gpu = null; const g = GAMES.find(x => x.nom === s.jeu);
-    if (g) { const pth = (await ps(`(Get-Process -Name '${g.proc.replace('*', '')}' -EA SilentlyContinue|Select-Object -First 1).Path`)).out.trim();
+    if (g) { const pth = (await ps(`(Get-Process -Name '${g.proc.split('|')[0].replace('*', '')}' -EA SilentlyContinue|Select-Object -First 1).Path`)).out.trim();
       if (/^[A-Za-z]:\\[^"'<>|*?]+\.exe$/i.test(pth)) { const o = await rd(GPUK, pth); if (o !== 'GpuPreference=2;') { await wr(GPUK, pth, 'REG_SZ', 'GpuPreference=2;'); if ((await rd(GPUK, pth)) === 'GpuPreference=2;') { gpu = { pth, o }; ok++; } } } }
     s.sys = { L, pw, rsc, gpu, ok }; store.set('sysavant', s.sys); journal.ecrire('Mode sans délai : ' + ok + ' réglage(s) système appliqué(s)');
   }
@@ -110,7 +111,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     const an = { jeu: s.jeu, debut: s.debut, fin, cpuMoy, cpuMax, ramMax, tmax: s.tmax || null, freezes: fr.length, causes, resume: causes[0].slice(0, 110) };
     const l = store.get('analyses') || []; l.push(an); store.set('analyses', l.slice(-20)); return an;
   }
-  let tickJeu = false; let cur = null; const pre = GAMES.map(g => ({ nom: g.nom, p: g.proc.replace('*', '').toLowerCase() }));
+  let tickJeu = false; let cur = null;
   const tl = () => new Promise(r => exec('tasklist /fo csv /nh', { windowsHide: true, maxBuffer: 1e7 }, (e, o) => r((o || '').split('\n').map(l => (l.split('","')[0] || '').replace(/"/g, '').toLowerCase()).filter(Boolean))));
   // Si VB OPTI a été fermé pendant une partie, on la récupère au démarrage
   setTimeout(() => { try { const x = store.get('partieCours'); if (x && x.fin - x.debut > 60000) { const p = store.get('parties') || []; p.push({ jeu: x.jeu, debut: x.debut, fin: x.fin }); store.set('parties', p.slice(-200)); } store.set('partieCours', null); } catch {} }, 3000);
@@ -119,7 +120,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       if (simu.actif()) return;
       const c = FL(); if (!c.actif && !c.suivi && !c.lat && !c.conc && !c.alerte && !cur) return;
       if (cur && (tickJeu = !tickJeu)) return; // en jeu : une vérification toutes les 10 s au lieu de 5 s
-      const names = await tl(), g = pre.find(x => names.some(n => n.startsWith(x.p)));
+      const names = await tl(), g = GAMES.find(x => names.some(n => GAMES.match(x, n)));
       if (g && cur && (c.suivi || c.actif || c.lat || c.alerte)) { try { const [l, m] = await Promise.all([si.currentLoad(), si.mem()]); (cur.sm = cur.sm || []).push({ cpu: Math.round(l.currentLoad), ram: Math.round(m.active / m.total * 100) }); if (cur.sm.length > 2000) cur.sm.shift(); } catch {} }
       if (g && cur && (c.actif || c.lat) && Date.now() - (cur.sb || 0) > 30000) { cur.sb = Date.now(); await memoire(false); }
       if (g && cur && c.suivi && Date.now() - (cur.cp || 0) > 60000) { cur.cp = Date.now(); store.set('partieCours', { jeu: cur.jeu, debut: cur.debut, fin: cur.cp }); } // point de sauvegarde : une partie n'est pas perdue si VB OPTI est fermé pendant le jeu
@@ -167,11 +168,11 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   const LA = process.env.LOCALAPPDATA || '';
   const LAUNCH = { FiveM: { exe: LA + '\\FiveM\\FiveM.exe' },
     VALORANT: { exe: 'C:\\Riot Games\\Riot Client\\RiotClientServices.exe', args: ['--launch-product=valorant', '--launch-patchline=live'] },
-    'GTA V': { uri: 'steam://rungameid/271590' }, Fortnite: { uri: 'com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=launch&silent=true' } };
+    'League of Legends': { exe: 'C:\\Riot Games\\Riot Client\\RiotClientServices.exe', args: ['--launch-product=league_of_legends', '--launch-patchline=live'] }, 'GTA V': { uri: 'steam://rungameid/271590' }, Fortnite: { uri: 'com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=launch&silent=true' } };
   return {
     async modePartie(nom) {
       if (simu.actif()) { simu.note('mode partie ' + nom); return true; }
-      const l = LAUNCH[nom]; if (!GAMES.find(g => g.nom === nom) || !l || (l.exe && !fs.existsSync(l.exe))) return false;
+      const gj = GAMES.find(g => g.nom === nom), l = LAUNCH[nom] || (gj && gj.id ? { uri: 'steam://rungameid/' + gj.id } : null); if (!gj || !l || (l.exe && !fs.existsSync(l.exe))) return false;
       await API.optimiser();
       for (const n of FL().ferme) await ps(`Stop-Process -Name '${n}' -Force -EA SilentlyContinue`);
       if (l.exe) spawn(l.exe, l.args || [], { detached: true, stdio: 'ignore' }).unref(); else shell.openExternal(l.uri);
@@ -371,7 +372,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     // État du suivi : prouve que la détection fonctionne (jeu en cours, processus vus)
     async suiviEtat() {
       const names = await tl();
-      return { cur: cur ? { jeu: cur.jeu, debut: cur.debut } : null, surveilles: GAMES.map(g => g.nom), vus: [...new Set(names.filter(n => pre.some(x => n.startsWith(x.p))))].slice(0, 6), actif: !!FL().suivi };
+      return { cur: cur ? { jeu: cur.jeu, debut: cur.debut } : null, surveilles: GAMES.map(g => g.nom), vus: [...new Set(names.filter(n => GAMES.some(x => GAMES.match(x, n))))].slice(0, 6), actif: !!FL().suivi };
     },
     freezes: () => freezes,
     demarrageListe: demLst,

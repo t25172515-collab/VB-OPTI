@@ -96,7 +96,8 @@ P.radeon = async () => {
 };
 
 // ---- Mises à jour et nouveautés
-const NOUV = [['1.0.2', ["Mise à jour automatique : au démarrage, VB OPTI regarde s'il y a une nouvelle version. Si oui, une seule question (Mettre à jour / Plus tard), puis il télécharge, installe et se relance tout seul.", "Mode sans délai plus doux : les réglages s'appliquent 45 secondes après le lancement du jeu (plus de saccades pendant le chargement), la fusion des paquets réseau et le service SysMain ne sont plus touchés, et la lecture du GPU dans l'overlay est moins fréquente en jeu."]], ['1.0.1', ['Mises à jour : le dépôt GitHub est déjà rempli, il suffit de cliquer sur « Vérifier les mises à jour ». Publication automatique des nouvelles versions.', "Réinstallation : l'historique est gardé quand tu désinstalles l'appli, et le désinstalleur te demande si tu veux remettre tes réglages Windows comme avant.", 'Historique vide : le bouton « Remettre par défaut » remet les réglages Windows aux valeurs par défaut et remet les notifications.']], ['1.0.0', ['Première version publique de VB OPTI.', 'Score du PC, optimisation en un clic, réglages Windows réversibles, boost FPS et mode sans délai avec profils Normal / Performance / Stream.', 'Mes jeux (FiveM, GTA V, VALORANT, Fortnite), graphismes, overlay FPS, après la partie, ventilateurs, BIOS, analyse du PC.', "S'adapte à ton PC : Intel ou AMD, NVIDIA, AMD ou Intel, portable ou fixe.", 'Mises à jour en un clic depuis GitHub.']]];
+const NOUV = [['1.0.3', ["Détection des jeux améliorée : 22 jeux reconnus (CS2, Apex, Call of Duty, League of Legends, Rocket League, Rust, Elden Ring…), même installés sur un autre disque (Steam, Epic).", "Mise à jour en un clic : écran « Mise à jour en cours », installation sans question, puis VB OPTI se rouvre tout seul sur la nouvelle version. Tes réglages sont gardés.", "Bouton « Ouvrir la page de téléchargement » retiré."]],
+  ['1.0.2', ["Mise à jour automatique : au démarrage, VB OPTI regarde s'il y a une nouvelle version. Si oui, une seule question (Mettre à jour / Plus tard), puis il télécharge, installe et se relance tout seul.", "Mode sans délai plus doux : les réglages s'appliquent 45 secondes après le lancement du jeu (plus de saccades pendant le chargement), le service SysMain n\'est plus mis en pause, et la lecture du GPU dans l'overlay est moins fréquente en jeu."]], ['1.0.1', ['Mises à jour : le dépôt GitHub est déjà rempli, il suffit de cliquer sur « Vérifier les mises à jour ». Publication automatique des nouvelles versions.', "Réinstallation : l'historique est gardé quand tu désinstalles l'appli, et le désinstalleur te demande si tu veux remettre tes réglages Windows comme avant.", 'Historique vide : le bouton « Remettre par défaut » remet les réglages Windows aux valeurs par défaut et remet les notifications.']], ['1.0.0', ['Première version publique de VB OPTI.', 'Score du PC, optimisation en un clic, réglages Windows réversibles, boost FPS et mode sans délai avec profils Normal / Performance / Stream.', 'Mes jeux (FiveM, GTA V, VALORANT, Fortnite), graphismes, overlay FPS, après la partie, ventilateurs, BIOS, analyse du PC.', "S'adapte à ton PC : Intel ou AMD, NVIDIA, AMD ou Intel, portable ou fixe.", 'Mises à jour en un clic depuis GitHub.']]];
 P.maj = async () => {
   const m = await api('majInfo');
   $('#page').innerHTML = head('SYSTÈME', 'Mises à jour et nouveautés', 'VB OPTI ne se connecte à Internet que quand tu cliques sur « Vérifier ».') +
@@ -112,13 +113,17 @@ P.maj = async () => {
     if (r.err) return $('#mr').innerHTML = `<span class="warn">${E(M[r.err] || 'Vérification impossible (' + r.err + ').')}</span>`;
     $('#mr').innerHTML = r.neuf ? `<span class="ok">● Version ${E(r.v)} disponible.</span><br><span class="mut">${E(r.notes).replace(/\n/g, '<br>')}</span><div class="row" style="justify-content:flex-start">${r.setup ? '<button class="b1" id="mi">Installer maintenant</button>' : ''}</div>` : `<span class="ok">✔ Tu as la dernière version (${E(r.v)}).</span>`;
     if (r.neuf && r.setup) $('#mi').onclick = async () => {
-      if (!await modal('Installer la version ' + E(r.v), '<p>VB OPTI télécharge l\'installeur depuis GitHub (' + Math.round(r.taille / 1048576) + ' Mo), le lance, puis se ferme. Tes réglages sont gardés.</p>', 'Installer')) return;
-      $('#mi').disabled = true; $('#mr').insertAdjacentHTML('beforeend', '<br><span class="mut">Téléchargement…</span>');
-      const x = await api('majInstaller', r.setup); if (!x.ok) { $('#mi').disabled = false; erreur('Mise à jour impossible', x.t); }
+      if (!await modal('Installer la version ' + E(r.v), '<p>VB OPTI télécharge la mise à jour (' + Math.round(r.taille / 1048576) + ' Mo), l\'installe tout seul, puis se rouvre sur la nouvelle version. Tes réglages sont gardés.</p>', 'Installer')) return;
+      $('#mi').disabled = true; const x = await majLance(r.setup); if (!x.ok) { $('#mi').disabled = false; erreur('Mise à jour impossible', x.t); }
     };
   };
 };
 
+// Mise à jour en un clic : écran « Mise à jour… », téléchargement, installation sans question, l'appli se rouvre toute seule
+window.majLance = async (u) => {
+  const d = document.createElement('div'); d.id = 'majov'; d.innerHTML = '<div><div class="sp"></div><h2>Mise à jour en cours…</h2><p>VB OPTI se télécharge, s\'installe, puis se rouvre tout seul.<br>Ne ferme rien, ça prend environ une minute.</p></div>'; document.body.appendChild(d);
+  const x = await window.vb.api('majInstaller', { u }); if (!x.ok) d.remove(); return x;
+};
 // ---- Options supplémentaires sur des pages existantes
 const fpsAvant = P.fps;
 P.fps = async () => {
@@ -173,13 +178,13 @@ P.histo = async () => {
 // ---- Overlay : installation du compteur FPS en 1 clic
 const ovAvant = P.overlay;
 P.overlay = async () => {
-  await ovAvant(); const pm = await api('pmEtat'), b = $('#pd'); if (!b) return;
+  await ovAvant(); const pm = await api('pmEtat'), b = $('#pf'); if (!b) return;
   b.insertAdjacentHTML('beforebegin', `<button class="b1" id="pi">${pm.present ? '↻ Mettre à jour' : '⬇ Installer'} le compteur FPS</button>`);
   $('#pi').onclick = async () => {
     if (!await modal('Installer le compteur FPS', '<p>VB OPTI va télécharger <b>PresentMon</b> (outil gratuit et open source) depuis sa page officielle GitHub, puis le ranger dans son dossier. C\'est la seule connexion Internet de cette action.</p>', 'Télécharger')) return;
     $('#pi').disabled = true; $('#pi').textContent = 'Téléchargement…';
     const r = await window.vb.api('pmInstaller');
-    await modal('Compteur FPS', `<p>${r.ok ? '✔ PresentMon ' + E(r.v) + ' installé. Lance un jeu en fenêtré sans bordure : les FPS s\'affichent.' : '⚠ ' + E(r.t) + ' Tu peux aussi utiliser le bouton « Ouvrir la page de téléchargement ».'}</p>`, 'OK', ''); go('overlay'); };
+    await modal('Compteur FPS', `<p>${r.ok ? '✔ PresentMon ' + E(r.v) + ' installé. Lance un jeu en fenêtré sans bordure : les FPS s\'affichent.' : '⚠ ' + E(r.t) + ''}</p>`, 'OK', ''); go('overlay'); };
 };
 
 const infosAvant2 = P.infos;

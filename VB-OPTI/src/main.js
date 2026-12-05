@@ -60,7 +60,7 @@ function pmStart(proc, procs) { // FPS via PresentMon (outil externe optionnel, 
   lancer('f2');
 }
 const tasklist = () => new Promise(r => exec('tasklist /fo csv /nh', { windowsHide: true, maxBuffer: 1e7 }, (e, o) => r((o || '').split('\n').map(l => (l.split('","')[0] || '').replace(/"/g, '').trim()).filter(Boolean))));
-const jeuEnCours = async () => { const n = await tasklist(); for (const g of GAMES) { const pre = g.proc.replace('*', '').toLowerCase(), m = n.filter(x => x.toLowerCase().startsWith(pre)); if (m.length) { const bons = m.filter(x => !/(_BE|_EAC|crash|browser|launcher|helper|setup)/i.test(x) && /\.exe$/i.test(x)); return { nom: g.nom, proc: bons.find(x => /gtaprocess|shipping|gta5/i.test(x)) || bons[0] || m[0], procs: bons.length ? bons : m }; } } return null; };
+const jeuEnCours = async () => { const n = await tasklist(); for (const g of GAMES) { const m = n.filter(x => GAMES.match(g, x)); if (m.length) { const bons = m.filter(x => !/(_BE|_EAC|crash|browser|launcher|helper|setup)/i.test(x) && /\.exe$/i.test(x)); return { nom: g.nom, proc: bons.find(x => /gtaprocess|shipping|gta5/i.test(x)) || bons[0] || m[0], procs: bons.length ? bons : m }; } } return null; };
 function ovAppliquer(c, show) {
   const n = Object.values(c.champs).filter(Boolean).length;
   if (!c.actif || !n) { if (ov && !ov.isDestroyed()) ov.hide(); return; }
@@ -102,12 +102,54 @@ const specs0 = async () => {
   return { cpu: c.brand.replace(/AMD |Intel\(R\) |\(R\)|\(TM\)|\d+-Core Processor/g, '').trim(), gpu: gm.replace(/AMD Radeon |NVIDIA GeForce /g, ''), ram: Math.round(m.total / 1073741824) + ' Go' };
 };
 const L = process.env.LOCALAPPDATA || '';
+const PF = process.env.ProgramFiles || 'C:\\Program Files', PF86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+// proc : nom(s) du processus (séparés par |), « * » = commence par ; id = numéro Steam (lancement) ; steam / epic = nom du dossier / du jeu chez Steam / Epic
 const GAMES = [
-  { nom: 'FiveM', desc: 'Caches CitizenFX (anti-crash serveur) + priorité en jeu.', p: [L + '\\FiveM\\FiveM.exe'], proc: 'FiveM*', caches: [['fivem_sc', 'Cache serveurs'], ['fivem_scp', 'Cache serveurs (privé)'], ['fivem_c', 'Cache général (data cache)']] },
-  { nom: 'GTA V', desc: 'Réglages Windows + priorité en jeu.', p: ['C:\\Program Files (x86)\\Steam\\steamapps\\common\\Grand Theft Auto V', 'C:\\Program Files\\Epic Games\\GTAV'], proc: 'GTA5*', caches: [] },
-  { nom: 'VALORANT', desc: 'Réglages Windows + priorité en jeu.', p: ['C:\\Riot Games\\VALORANT'], proc: 'VALORANT-Win64-Shipping', caches: [] },
-  { nom: 'Fortnite', desc: 'Réglages Windows + priorité en jeu.', p: ['C:\\Program Files\\Epic Games\\Fortnite'], proc: 'FortniteClient-Win64-Shipping', caches: [] }];
-const detecte = (g) => g.p.some(x => fs.existsSync(x));
+  { nom: 'FiveM', base: 1, lancer: 1, desc: 'Caches CitizenFX (anti-crash serveur) + priorité en jeu.', p: [L + '\\FiveM\\FiveM.exe'], proc: 'FiveM*', caches: [['fivem_sc', 'Cache serveurs'], ['fivem_scp', 'Cache serveurs (privé)'], ['fivem_c', 'Cache général (data cache)']] },
+  { nom: 'GTA V', base: 1, lancer: 1, id: 271590, desc: 'Réglages Windows + priorité en jeu.', p: [PF86 + '\\Steam\\steamapps\\common\\Grand Theft Auto V', PF + '\\Epic Games\\GTAV', PF + '\\Rockstar Games\\Grand Theft Auto V'], steam: 'Grand Theft Auto V', epic: 'Grand Theft Auto V', proc: 'GTA5*', caches: [] },
+  { nom: 'VALORANT', base: 1, lancer: 1, desc: 'Réglages Windows + priorité en jeu.', p: ['C:\\Riot Games\\VALORANT'], proc: 'VALORANT-Win64-Shipping', caches: [] },
+  { nom: 'Fortnite', base: 1, lancer: 1, desc: 'Réglages Windows + priorité en jeu.', p: [PF + '\\Epic Games\\Fortnite'], epic: 'Fortnite', proc: 'FortniteClient-Win64-Shipping', caches: [] },
+  { nom: 'Counter-Strike 2', lancer: 1, id: 730, steam: 'Counter-Strike Global Offensive', proc: 'cs2' },
+  { nom: 'Apex Legends', lancer: 1, id: 1172470, steam: 'Apex Legends', epic: 'Apex Legends', p: [PF + '\\EA Games\\Apex', PF86 + '\\Origin Games\\Apex'], proc: 'r5apex*' },
+  { nom: 'Call of Duty', lancer: 1, id: 1938090, steam: 'Call of Duty', p: [PF86 + '\\Call of Duty', PF + '\\Call of Duty'], proc: 'cod|modernwarfare|cod23-cod|blackops6' },
+  { nom: 'League of Legends', lancer: 1, p: ['C:\\Riot Games\\League of Legends'], proc: 'League of Legends' },
+  { nom: 'Rocket League', lancer: 1, id: 252950, steam: 'rocketleague', epic: 'Rocket League', proc: 'RocketLeague' },
+  { nom: 'Overwatch 2', p: [PF86 + '\\Overwatch'], proc: 'Overwatch' },
+  { nom: 'Rainbow Six Siege', lancer: 1, id: 359550, steam: "Tom Clancy's Rainbow Six Siege", p: [PF86 + '\\Ubisoft\\Ubisoft Game Launcher\\games\\Tom Clancy\'s Rainbow Six Siege'], proc: 'RainbowSix*' },
+  { nom: 'Rust', lancer: 1, id: 252490, steam: 'Rust', proc: 'RustClient' },
+  { nom: 'PUBG', lancer: 1, id: 578080, steam: 'PUBG', proc: 'TslGame' },
+  { nom: 'Marvel Rivals', lancer: 1, id: 2767030, steam: 'MarvelRivals', proc: 'Marvel-Win64-Shipping' },
+  { nom: 'Dota 2', lancer: 1, id: 570, steam: 'dota 2 beta', proc: 'dota2' },
+  { nom: 'Destiny 2', lancer: 1, id: 1085660, steam: 'Destiny 2', proc: 'destiny2' },
+  { nom: 'Roblox', p: [L + '\\Roblox'], proc: 'RobloxPlayerBeta' },
+  { nom: 'Escape from Tarkov', p: ['C:\\Battlestate Games'], proc: 'EscapeFromTarkov' },
+  { nom: 'Elden Ring', lancer: 1, id: 1245620, steam: 'ELDEN RING', proc: 'eldenring' },
+  { nom: 'Cyberpunk 2077', lancer: 1, id: 1091500, steam: 'Cyberpunk 2077', epic: 'Cyberpunk 2077', proc: 'Cyberpunk2077' },
+  { nom: 'Red Dead Redemption 2', lancer: 1, id: 1174180, steam: 'Red Dead Redemption 2', epic: 'Red Dead Redemption 2', proc: 'RDR2' },
+  { nom: 'Helldivers 2', lancer: 1, id: 553850, steam: 'Helldivers 2', proc: 'helldivers2' },
+  { nom: 'Genshin Impact', p: [PF + '\\Genshin Impact'], proc: 'GenshinImpact' }
+].map(g => ({ desc: 'Réglages Windows + priorité en jeu.', p: [], caches: [], ...g }));
+GAMES.match = (g, n) => { n = String(n).toLowerCase().replace(/\.exe$/, ''); return g.proc.toLowerCase().split('|').some(q => q.endsWith('*') ? n.startsWith(q.slice(0, -1)) : n === q); };
+// Jeux installés ailleurs que dans le dossier habituel : on lit les bibliothèques Steam (tous les disques) et les installations Epic (lecture seule, sur ton PC)
+let LIB = { t: 0, steam: [], epic: [] };
+const bibli = () => {
+  if (Date.now() - LIB.t < 60000) return LIB;
+  const steam = new Set(), epic = [], ex = (x) => { try { return fs.existsSync(x); } catch { return false; } };
+  const racines = [PF86 + '\\Steam', PF + '\\Steam']; for (const l of 'CDEFGHIJK') for (const d of ['Steam', 'SteamLibrary', 'Games\\Steam', 'Games\\SteamLibrary', 'Program Files (x86)\\Steam']) racines.push(l + ':\\' + d);
+  for (const r of racines) { if (!ex(r)) continue; if (ex(r + '\\steamapps\\common')) steam.add(r + '\\steamapps\\common');
+    try { const v = fs.readFileSync(r + '\\steamapps\\libraryfolders.vdf', 'utf8'); for (const m of v.matchAll(/"path"\s+"([^"]+)"/g)) { const c = m[1].replace(/\\\\/g, '\\') + '\\steamapps\\common'; if (ex(c)) steam.add(c); } } catch {} }
+  try { const d = (process.env.ProgramData || 'C:\\ProgramData') + '\\Epic\\EpicGamesLauncher\\Data\\Manifests'; for (const f of fs.readdirSync(d).filter(x => /\.item$/i.test(x))) { try { const j = JSON.parse(fs.readFileSync(d + '\\' + f, 'utf8')); if (j.InstallLocation) epic.push({ nom: String(j.DisplayName || '').toLowerCase(), dir: j.InstallLocation }); } catch {} } } catch {}
+  return (LIB = { t: Date.now(), steam: [...steam], epic });
+};
+const dossierJeu = (g) => {
+  for (const x of g.p) { try { if (fs.existsSync(x)) return fs.statSync(x).isFile() ? path.dirname(x) : x; } catch {} }
+  const B = bibli();
+  if (g.steam) for (const c of B.steam) { const d = c + '\\' + g.steam; if (fs.existsSync(d)) return d; }
+  if (g.epic) { const e = B.epic.find(x => x.nom === g.epic.toLowerCase() || x.nom.startsWith(g.epic.toLowerCase())); if (e && fs.existsSync(e.dir)) return e.dir; }
+  return null;
+};
+const detecte = (g) => !!dossierJeu(g);
+GAMES.det = detecte; GAMES.dir = dossierJeu;
 const mesure = async () => { const [m, c, t] = await Promise.all([si.mem(), si.currentLoad(), R.etatComplet(true)]); return { ram: m.active, proc: t.nproc, cpu: Math.round(c.currentLoad) }; };
 const adapte = () => { const M = API.machineCache && API.machineCache(); if (M) CIBLE.power = M.portable ? 'perf' : 'ultime'; return M; }; // portable : plan « Performances élevées » (pas ultime) pour ménager la batterie
 const API = {
@@ -211,7 +253,7 @@ const API = {
   restaurer: () => R.restaurer(),
   scan: (k) => N.scan(k), vider: (k) => N.vider(k), ping: () => N.ping(),
   jeux: () => GAMES.filter(detecte).map(g => g.nom),
-  jeuxInfo: () => GAMES.map(g => ({ nom: g.nom, desc: g.desc, detecte: detecte(g), caches: g.caches.map(([k, l]) => ({ k, l })) })),
+  async jeuxInfo() { const run = await tasklist().catch(() => []); return GAMES.map(g => { const en = run.some(x => GAMES.match(g, x)); return { nom: g.nom, desc: g.desc, detecte: detecte(g) || en, enCours: en, base: !!g.base, lancer: !!g.lancer, caches: g.caches.map(([k, l]) => ({ k, l })) }; }); },
   async boost({ caches }) {
     const av = await mesure(); let purge = 0;
     for (const k of caches) { purge += await N.scan(k); await N.vider(k); }
@@ -220,7 +262,7 @@ const API = {
   },
   async priorite(nom) {
     const g = GAMES.find(x => x.nom === nom); if (!g) return 0;
-    const r = await ps(`$n=0;Get-Process -Name '${g.proc}' -EA SilentlyContinue|%{$_.PriorityClass='High';$n++};$n`);
+    const r = await ps(`$n=0;Get-Process -Name ${g.proc.split('|').map(x => "'" + x + "'").join(',')} -EA SilentlyContinue|%{$_.PriorityClass='High';$n++};$n`);
     return Number(r.out.split('\n').pop()) || 0;
   },
   async latence(h) {
@@ -311,6 +353,11 @@ const API = {
       VALORANT: ['C:\\Riot Games\\Riot Client\\RiotClientServices.exe', 'C:\\Riot Games\\VALORANT\\live\\ShooterGame\\Binaries\\Win64\\VALORANT-Win64-Shipping.exe'],
       Fortnite: ['C:\\Program Files\\Epic Games\\Fortnite\\FortniteGame\\Binaries\\Win64\\FortniteClient-Win64-Shipping.exe'] };
     for (const [n, L] of Object.entries(C)) { o[n] = null; const f = L.find(x => fs.existsSync(x)); if (f) { try { const img = await app.getFileIcon(f, { size: 'large' }); if (!img.isEmpty()) o[n] = img.toDataURL(); } catch {} } }
+    // autres jeux : on cherche leur .exe dans leur dossier d'installation (4 niveaux au maximum)
+    const cherche = (d, noms, n) => { if (n > 4) return null; let l = []; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { return null; }
+      for (const e of l) if (e.isFile() && noms.includes(e.name.toLowerCase())) return d + '\\' + e.name;
+      for (const e of l) if (e.isDirectory() && !/^(_redist|redist|engine|__installer|crashreport|easyanticheat|battleye)/i.test(e.name)) { const r = cherche(d + '\\' + e.name, noms, n + 1); if (r) return r; } return null; };
+    for (const g of GAMES) { if (o[g.nom] !== undefined) continue; o[g.nom] = null; try { const d = dossierJeu(g); if (!d) continue; const f = cherche(d, g.proc.toLowerCase().replace(/\*/g, '').split('|').map(x => x + '.exe'), 0); if (f) { const img = await app.getFileIcon(f, { size: 'large' }); if (!img.isEmpty()) o[g.nom] = img.toDataURL(); } } catch {} }
     icoCache = o;
     return o;
   },

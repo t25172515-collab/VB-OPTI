@@ -32,7 +32,7 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
   const poser = (c, txt, k, v) => txt.replace(c.type === 'xml' ? reXml(k) : reIni(k), (m, a, _o, b) => a + v + (b || ''));
   const meme = (a, b) => String(a).toLowerCase() === String(b).toLowerCase() || (!isNaN(a) && !isNaN(b) && Number(a) === Number(b));
   const tl = () => new Promise(r => exec('tasklist /fo csv /nh', { windowsHide: true, maxBuffer: 1e7 }, (e, o) => r((o || '').split('\n').map(l => (l.split('","')[0] || '').replace(/"/g, '').toLowerCase()).filter(Boolean))));
-  const enCours = async (nom) => { const g = GAMES.find(x => x.nom === nom); if (!g) return false; const p = g.proc.replace('*', '').toLowerCase(); return (await tl()).some(n => n.startsWith(p)); };
+  const enCours = async (nom) => { const g = GAMES.find(x => x.nom === nom); if (!g) return false; return (await tl()).some(n => GAMES.match(g, n)); };
   const bak = (g) => path.join(app.getPath('userData'), 'sauvegardes-graphiques', g.replace(/\W/g, '_') + '.bak');
 
   function plan(g, pre) {
@@ -47,7 +47,7 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
     grInfo() {
       const h = store.get('graph') || {};
       return GAMES.map(x => { const c = CIBLES[x.nom] || {}, f = c.f ? c.f() : null;
-        return { nom: x.nom, detecte: x.p.some(p => fs.existsSync(p)), edit: !!c.f, guide: c.guide || null, note: c.note || '', fichier: f, existe: f ? fs.existsSync(f) : false, applique: h[x.nom] ? { preset: h[x.nom].preset, date: h[x.nom].date, n: Object.keys(h[x.nom].avant || {}).length } : null,
+        return { nom: x.nom, detecte: GAMES.det(x), edit: !!c.f, guide: c.guide || null, note: c.note || '', fichier: f, existe: f ? fs.existsSync(f) : false, applique: h[x.nom] ? { preset: h[x.nom].preset, date: h[x.nom].date, n: Object.keys(h[x.nom].avant || {}).length } : null,
           presets: c.f ? PRESETS.map(([k, l, d]) => ({ k, l, d, n: (plan(x.nom, k) || { chg: [] }).chg.length })) : [] }; });
     },
     grPlan: ({ jeu, preset }) => plan(jeu, preset),
@@ -119,19 +119,26 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
         const as = (j.assets || []).find(x => /setup.*\.exe$/i.test(x.name) && /^https:\/\/github\.com\//.test(x.browser_download_url || '')); return { v, neuf, notes: String(j.body || '').slice(0, 1500), url: j.html_url, setup: as ? as.browser_download_url : null, taille: as ? as.size : 0 };
       } catch { return { err: 'reseau' }; }
     },
-    async majInstaller(u, silencieux) {
-      if (u && typeof u === 'object') { silencieux = u.silencieux; u = u.u; } // télécharge l'installeur (au clic, après confirmation) puis le lance
+    async majInstaller(u) {
+      if (u && typeof u === 'object') u = u.u; // un clic = tout est automatique : téléchargement, installation sans questions, puis l'appli se rouvre toute seule
       if (typeof u !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/releases\/download\/.+\.exe$/i.test(u)) return { ok: false, t: 'Lien de mise à jour invalide.' };
+      let buf = null;
+      for (let essai = 0; essai < 2 && !buf; essai++) { // un deuxième essai si la connexion a coupé
+        try {
+          const r = await net.fetch(u, { headers: { 'User-Agent': 'VB-OPTI' } }); if (!r.ok) { if (essai) return { ok: false, t: 'Téléchargement refusé par GitHub (code ' + r.status + ').' }; continue; }
+          const b = Buffer.from(await r.arrayBuffer()); if (b.length < 1e6 || b.slice(0, 2).toString() !== 'MZ') { if (essai) return { ok: false, t: 'Le fichier téléchargé n\'est pas un installeur valide.' }; continue; }
+          buf = b;
+        } catch { if (essai) return { ok: false, t: 'Pas de connexion à Internet, ou GitHub est inaccessible.' }; await new Promise(r => setTimeout(r, 1500)); }
+      }
+      if (!buf) return { ok: false, t: 'Téléchargement impossible. Réessaie dans un instant.' };
       try {
-        const r = await net.fetch(u, { headers: { 'User-Agent': 'VB-OPTI' } }); if (!r.ok) return { ok: false, t: 'Téléchargement refusé par GitHub (code ' + r.status + ').' };
-        const buf = Buffer.from(await r.arrayBuffer()); if (buf.length < 1e6 || buf.slice(0, 2).toString() !== 'MZ') return { ok: false, t: 'Le fichier téléchargé n\'est pas un installeur valide.' };
         const dir = path.join(require('os').homedir(), 'Downloads', 'VB OPTI Downloads'); fs.mkdirSync(dir, { recursive: true });
         const f = path.join(dir, 'VB-OPTI-Setup.exe'); fs.writeFileSync(f, buf); journal.ecrire('Mise à jour téléchargée : ' + f);
-        if (silencieux) { // installation sans questions, puis l'appli se relance toute seule
-          try { require('child_process').spawn(f, ['/S', '--force-run'], { detached: true, stdio: 'ignore' }).unref(); } catch (e) { return { ok: false, t: 'Impossible de lancer l\'installeur : ' + e.message }; }
-        } else { const e = await shell.openPath(f); if (e) return { ok: false, t: 'Impossible de lancer l\'installeur : ' + e }; }
-        setTimeout(() => app.quit(), 1500); return { ok: true };
-      } catch (e) { return { ok: false, t: 'Pas de connexion à Internet, ou GitHub est inaccessible.' }; }
+        // L'installeur démarre 3 s après la fermeture de l'appli (pour qu'aucun fichier ne soit encore utilisé), installe sans question, puis relance VB OPTI
+        try { require('child_process').spawn('cmd.exe', ['/c', 'ping -n 4 127.0.0.1 >nul & start "" "' + f + '" /S --force-run'], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref(); }
+        catch (e) { const er = await shell.openPath(f); if (er) return { ok: false, t: 'Impossible de lancer l\'installeur : ' + er }; }
+        setTimeout(() => app.quit(), 800); return { ok: true };
+      } catch (e) { return { ok: false, t: 'Impossible d\'écrire l\'installeur (' + e.message + ').' }; }
     },
     majAutoGet: () => (store.get('prefs') || {}).majAuto !== false, // activé par défaut ; une case permet de le couper
     majAutoSet(v) { store.set('prefs', { ...(store.get('prefs') || {}), majAuto: !!v }); return true; },
@@ -149,6 +156,6 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
     }
   };
   // Au lancement : si l'app a planté pendant un jeu, on remet les notifications
-  setTimeout(async () => { try { if (store.get('conc') && !(await tl()).some(n => GAMES.some(g => n.startsWith(g.proc.replace('*', '').toLowerCase())))) await M.concStop(); } catch {} }, 4000);
+  setTimeout(async () => { try { if (store.get('conc') && !(await tl()).some(n => GAMES.some(g => GAMES.match(g, n)))) await M.concStop(); } catch {} }, 4000);
   return M;
 };

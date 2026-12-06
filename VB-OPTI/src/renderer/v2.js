@@ -63,6 +63,9 @@ P.dash = async () => {
   $('#page').innerHTML = `<div class="v2h"><small>SCORE ${s.score} / 100</small><h1>${titre}</h1><button class="b1 go" id="v2opt">Optimiser</button>
     <div class="st"><div>Calmés<b>${calmes}</b></div><div>Processeur<b id="v2c">…</b></div><div>Dernière partie<b>${der ? Math.max(1, Math.round((der.fin - der.debut) / 60000)) + ' min' : '—'}</b></div></div>
     ${(s.redem || []).length ? `<div class="al2">↻ Redémarre ton PC pour finir : ${s.redem.map(E).join(', ')}</div>` : ''}${n ? `<div class="al2">${E(mal[0].l)}</div>` : ''}</div>`;
+  { const el = document.querySelectorAll('.v2h .st b'); // les chiffres montent en douceur
+    el.forEach(b => { const m = String(b.textContent).match(/^(\d+)(.*)$/); if (!m) return; const to = Number(m[1]), suf = m[2], t0 = performance.now(); b.textContent = '0' + suf;
+      const f = t => { const k = Math.min(1, (t - t0) / 800), e = 1 - Math.pow(1 - k, 3); b.textContent = Math.round(to * e) + suf; if (k < 1) requestAnimationFrame(f); }; requestAnimationFrame(f); }); }
   $('#v2opt').onclick = async () => {
     const p = await api('plan'); if (!p.length) return modal('Déjà optimisé', '<p>Aucun changement nécessaire.</p>', 'OK', '');
     if (!await modal('Voici ce qui va être modifié', `<ul>${p.map(x => `<li>${OPT[x.k].t} : ${lib(x.k, x.de)} → <b>${lib(x.k, x.a)}</b></li>`).join('')}</ul><p class="mut">Réversible avec « Tout remettre comme avant » (menu Plus).</p>`, 'Appliquer')) return;
@@ -102,29 +105,29 @@ P.jouer = async () => {
   document.querySelectorAll('#page [data-j]').forEach(a => a.onclick = () => { JG = a.dataset.j; go('jeux'); });
 };
 
-// ---- OPTI JEUX : chronologie des programmes calmés + réglages
+// ---- OPTI JEUX : un état, la chronologie, trois interrupteurs
 P.opti = async () => {
   const g = await api('gouvEtat'), E2 = E, liste = g.actif ? g.calmes : (g.dern ? g.dern.calmes : []), mx = Math.max(10, ...liste.map(x => x.r === 'disque' ? x.mb : x.cpu));
-  $('#page').innerHTML = head('opti', 'OPTI JEUX', 'Ce qui est calmé pendant ta partie.') + `
-  <div class="card nofold"><small class="mut">${g.actif ? '● EN MARCHE · ' + E2(g.jeu || '') : g.on ? 'PRÊT · SE LANCE AVEC LE JEU' : 'DÉSACTIVÉ'}</small>
-    <div class="ln">${liste.length ? liste.map(x => `<div class="lane"><span>${E2(x.n)}</span><div class="bar2"><i style="width:${Math.max(6, Math.round((x.r === 'disque' ? x.mb : x.cpu) / mx * 100))}%"></i></div><em>${x.r === 'disque' ? x.mb + ' Mo/s' : x.cpu + ' % CPU'}</em></div>`).join('') : '<p class="mut" style="margin:16px 0 4px">' + (g.dern ? 'Rien n\'a eu besoin d\'être calmé pendant la dernière partie.' : 'Pas encore de partie suivie.') + '</p>'}</div>
-    ${g.gain ? `<p class="mut">Environ ${g.gain} % de processeur rendus au jeu (estimation).</p>` : ''}</div>
+  const etat = g.actif ? 'En marche' : g.on ? 'Prêt' : 'Désactivé', sous = g.actif ? E2(g.jeu || 'Partie en cours') : g.on ? 'Se lance tout seul avec ton jeu' : 'Active-le ci-dessous';
+  const nbSj = Object.values(g.strictJeu || {}).filter(Boolean).length;
+  $('#page').innerHTML = head('opti', 'OPTI JEUX', '') + `
+  <div class="card nofold oj"><div class="ojh"><div><div class="ojt ${g.actif ? 'live' : ''}">${etat}</div><small class="mut">${sous}</small></div>${g.gain ? `<div class="ojg"><b>~${g.gain} %</b><small class="mut">CPU rendu au jeu</small></div>` : ''}</div>
+    <div class="ln">${liste.length ? liste.map(x => `<div class="lane"><span>${E2(x.n)}</span><div class="bar2"><i style="width:${Math.max(6, Math.round((x.r === 'disque' ? x.mb : x.cpu) / mx * 100))}%"></i></div><em>${x.r === 'disque' ? x.mb + ' Mo/s' : x.cpu + ' % CPU'}</em></div>`).join('') : '<p class="mut" style="margin:18px 0 2px">' + (g.dern ? 'Rien n\'a eu besoin d\'être calmé pendant la dernière partie.' : 'Pas encore de partie suivie.') + '</p>'}</div></div>
   <div class="card nofold">
     <label class="sw2"><span>OPTI JEUX</span><input type="checkbox" id="og" ${g.on ? 'checked' : ''}></label>
-    <label class="sw2"><span>Mode strict <small class="mut">(dès 3 % de CPU)</small></span><input type="checkbox" id="os" ${g.strict ? 'checked' : ''}></label>
-    <label class="sw2"><span>Suivre mes parties et mesurer les FPS</span><input type="checkbox" id="osv" ${g.suivi ? 'checked' : ''}></label>
-    ${(g.jeux || []).map(n => `<label class="sw2"><span>Strict seulement pour ${E2(n)}</span><input type="checkbox" data-sj="${E2(n)}" ${(g.strictJeu || {})[n] ? 'checked' : ''}></label>`).join('')}</div>
-  <div class="card nofold"><small class="mut">JAMAIS TOUCHÉS</small><div class="chs">${(g.garde || []).map(x => `<span class="ch2">${E2(x)} <a data-rm="${E2(x)}">✕</a></span>`).join('')}<input type="text" id="gnom" placeholder="+ ajouter (ex : Spotify)"></div></div>
-  <details class="card nofold dt"><summary>Ce qu'OPTI JEUX fait et ne fait jamais</summary>
-    <ul><li>Surveille tous les programmes chaque seconde et calme ceux qui prennent trop de processeur ou de disque (priorité basse, mode économie). Rien n'est fermé, tout est remis à la fin.</li>
-    <li>Met en pause pendant la partie : mises à jour, indexation, télémétrie. Ils repartent à la fin.</li>
-    <li>Ne touche jamais : Windows, VB OPTI, les anti-triche, OBS/Medal/Streamlabs, Steam/Epic/Riot, le jeu lui-même.</li></ul>
-    <p class="mut">${g.tot.parties} partie(s) suivie(s), ${g.tot.calmes} programme(s) calmé(s) au total.</p></details>`;
+    <label class="sw2"><span>Mode strict</span><input type="checkbox" id="os" ${g.strict ? 'checked' : ''}></label>
+    <label class="sw2"><span>Mesurer mes FPS</span><input type="checkbox" id="osv" ${g.suivi ? 'checked' : ''}></label></div>
+  <details class="card nofold dt"><summary>Réglages avancés${nbSj ? ' · ' + nbSj + ' jeu(x) en strict' : ''}</summary>
+    <small class="mut">STRICT SEULEMENT POUR</small>
+    <div class="chs">${(g.jeux || []).map(n => `<label class="ch2 ${(g.strictJeu || {})[n] ? 'on' : ''}"><input type="checkbox" data-sj="${E2(n)}" ${(g.strictJeu || {})[n] ? 'checked' : ''} hidden>${E2(n)}</label>`).join('')}</div>
+    <small class="mut" style="display:block;margin-top:16px">JAMAIS TOUCHÉS</small>
+    <div class="chs">${(g.garde || []).map(x => `<span class="ch2">${E2(x)} <a data-rm="${E2(x)}">✕</a></span>`).join('')}<input type="text" id="gnom" placeholder="+ ajouter (ex : Spotify)"></div>
+    <p class="mut" style="margin-top:16px">Normal : calme dès 7 % de CPU ou 20 Mo/s de disque. Strict : dès 3 % ou 8 Mo/s. Rien n'est fermé, tout est remis à la fin. Windows, VB OPTI, les anti-triche, OBS, Steam/Epic et le jeu ne sont jamais touchés.</p></details>`;
   const sv = async (o, m) => { await api('fpsSet', o); ok(m); go('opti'); };
   $('#og').onchange = e => sv({ gouv: e.target.checked }, e.target.checked ? 'OPTI JEUX activé' : 'OPTI JEUX désactivé');
   $('#os').onchange = e => sv({ strict: e.target.checked }, 'Mode strict ' + (e.target.checked ? 'activé' : 'désactivé') + ' (prochaine partie)');
-  $('#osv').onchange = e => sv({ suivi: e.target.checked }, 'Suivi des parties ' + (e.target.checked ? 'activé' : 'désactivé'));
-  document.querySelectorAll('#page [data-sj]').forEach(c => c.onchange = () => { const o = { ...(g.strictJeu || {}) }; o[c.dataset.sj] = c.checked; sv({ strictJeu: o }, 'Réglage enregistré (prochaine partie)'); });
+  $('#osv').onchange = e => sv({ suivi: e.target.checked }, 'Mesure des FPS ' + (e.target.checked ? 'activée' : 'désactivée'));
+  document.querySelectorAll('#page [data-sj]').forEach(c => c.onchange = () => { const o = { ...(g.strictJeu || {}) }; o[c.dataset.sj] = c.checked; sv({ strictJeu: o }, 'Enregistré (prochaine partie)'); });
   $('#gnom').onkeydown = e => { if (e.key === 'Enter') { const v = e.target.value.replace(/\.exe$/i, '').trim(); if (v) sv({ garde: [...(g.garde || []), v] }, 'Ajouté'); } };
   document.querySelectorAll('#page [data-rm]').forEach(a => a.onclick = () => sv({ garde: (g.garde || []).filter(x => x !== a.dataset.rm) }, 'Retiré'));
 };
@@ -133,7 +136,7 @@ P.opti = async () => {
 const GROUPES = { opti: [['opti', 'OPTI JEUX'], ['fps', 'Avancé · FPS boost']], preuve: [['preuve', 'Preuve'], ['analyse', 'Après la partie']], sante: [['sante', 'Santé du PC'], ['scan', 'Analyse du PC']] };
 for (const tabs of Object.values(GROUPES)) for (const [k] of tabs) { const f = P[k]; if (!f) continue;
   P[k] = async function () { await f.apply(this, arguments); const pg = document.getElementById('page'); if (!pg || PAGE !== k) return;
-    pg.insertAdjacentHTML('afterbegin', `<div class="tabs2">${tabs.map(t => `<a data-t="${t[0]}" class="${t[0] === k ? 'on' : ''}">${t[1]}</a>`).join('')}</div>`);
+    pg.insertAdjacentHTML('afterbegin', `<div class="tabsw"><div class="tabs2">${tabs.map(t => `<a data-t="${t[0]}" class="${t[0] === k ? 'on' : ''}">${t[1]}</a>`).join('')}</div></div>`);
     pg.querySelectorAll('.tabs2 a').forEach(a => a.onclick = () => { if (a.dataset.t !== k) go(a.dataset.t); }); }; }
 
 // ---- Windows et Latence : explications repliées, seul l'essentiel reste visible

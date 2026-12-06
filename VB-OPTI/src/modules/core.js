@@ -70,4 +70,15 @@ exports.timer = async () => {
   return { kill() { try { cp.stdin.end(); } catch {} try { cp.kill(); } catch {} } };
 };
 exports.eco = async (proc) => { const noms = String(proc || '').split('|').filter(Boolean); if (!noms.length || !noms.every(nomOk)) return null; const o = await run(['eco', ...noms]); return o === null ? null : Number(o.trim()) || 0; };
+exports.calme = async (on, noms) => { if (!Array.isArray(noms) || !noms.length || !noms.every(nomOk)) return null; const o = await run(['calme', on ? 'on' : 'off', ...noms]); return o === null ? null : (parseInt(o, 10) || 0); };
+exports.jeuPrio = async (proc) => { const noms = String(proc || '').split('|').filter(Boolean); if (!noms.length || !noms.every(nomOk)) return null; const o = await run(['jeuprio', ...noms]); return o === null ? null : (parseInt(o, 10) || 0); };
+// ---- Gouverneur de partie : calme en direct les programmes qui prennent trop de processeur, rend tout à la fin ----
+exports.gouv = async (exclus, cb) => {
+  if (!(await pret())) return null; const p = chemin(); if (!p) return null;
+  const ex = (exclus || []).map(String).filter(x => /^[\w.*-]+$/.test(x));
+  let cp; try { cp = spawn(p, ['gouv', ...ex], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); } catch { return null; }
+  let buf = ''; cp.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); try { cb(JSON.parse(l)); } catch {} } });
+  let fini = false; const attente = new Promise(r => { cp.on('exit', () => { fini = true; r(); }); cp.on('error', () => { fini = true; r(); }); });
+  return { async stop() { try { cp.stdin.end(); } catch {} await Promise.race([attente, new Promise(r => setTimeout(r, 4500))]); if (!fini) { try { cp.kill(); } catch {} } } };
+};
 exports.ecoPid = async (mode, pids) => { if (!['on', 'reset'].includes(mode) || !pids.every(Number.isInteger) || !pids.length) return null; const o = await run(['ecopid', mode, ...pids.map(String)]); return o === null ? null : Number(o.trim()) || 0; };

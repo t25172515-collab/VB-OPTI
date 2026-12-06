@@ -16,20 +16,20 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
 
   // --- Configuration (cases à cocher = actions automatiques désactivées par défaut)
   let CFG = null;
-  const FL = () => CFG || (CFG = Object.assign({ actif: false, suivi: false, freeze: false, lat: false, conc: false, alerte: false, stream: false, seuil: 85, ferme: [], profils: {} }, store.get('fps') || {}));
+  const FL = () => CFG || (CFG = Object.assign({ actif: false, suivi: false, freeze: false, lat: false, conc: false, alerte: false, stream: false, gouv: true, seuil: 85, ferme: [], profils: {} }, store.get('fps') || {}));
   const freezes = []; let last = Date.now();
   let stallProc = null, stallEnCours = false;
   // Détection des micro-blocages : le noyau natif (fil très prioritaire) repère tout blocage du PC > 40 ms ; sans noyau, ancienne méthode (blocages > 0,7 s de VB OPTI)
   const stallMaj = async () => { if (stallEnCours) return; stallEnCours = true;
     try {
-      if (FL().freeze && !stallProc) { stallProc = await core.stall(e => { if (!e || !Number.isFinite(e.ms)) return; freezes.push({ t: e.t || Date.now(), ms: e.ms, cpu: e.cpu, ram: e.ram, top: String(e.top || ''), tp: e.tp, disk: e.disk, gpu: e.gpu, net: e.net, dtop: String(e.dtop || ''), dmb: e.dmb, jeu: cur ? cur.jeu : null }); if (freezes.length > 300) freezes.shift(); }, () => { stallProc = null; }, 40); }
+      if (FL().freeze && !stallProc) { stallProc = await core.stall(e => { if (!e || !Number.isFinite(e.ms)) return; freezes.push({ t: e.t || Date.now(), ms: e.ms, cpu: e.cpu, ram: e.ram, top: String(e.top || ''), tp: e.tp, disk: e.disk, gpu: e.gpu, net: e.net, dtop: String(e.dtop || ''), dmb: e.dmb, jeu: cur ? cur.jeu : null }); if (freezes.length > 300) freezes.shift(); if (cur && e.top && e.tp >= 15) reactif(String(e.top), e.tp, e.ms).catch(() => {}); }, () => { stallProc = null; }, 40); }
       else if (!FL().freeze && stallProc) { stallProc.stop(); stallProc = null; }
     } catch {} stallEnCours = false; };
   setTimeout(stallMaj, 4000);
   setInterval(() => { const n = Date.now(), d = n - last; last = n; if (FL().freeze && !stallProc && d > 700) { freezes.push({ t: n, ms: d }); if (freezes.length > 100) freezes.shift(); } }, 200);
 
   // --- Mode sans délai : uniquement pendant qu'un jeu tourne, tout est remis ensuite
-  const CIBLE_LAT = { dvr: 'off', gamemode: 'on', cpumin: 'max' }, SVC = ['wuauserv', 'DoSvc', 'BITS', 'WSearch', 'DiagTrack']; // SysMain retiré : le couper ralentit le chargement des jeux
+  const CIBLE_LAT = { dvr: 'off', gamemode: 'on', cpumin: 'max' }, SVC = ['wuauserv', 'DoSvc', 'BITS', 'WSearch', 'DiagTrack', 'UsoSvc', 'WerSvc', 'MapsBroker']; // SysMain retiré : le couper ralentit le chargement des jeux
 
   // Réglages du système pour les jeux (priorité du jeu pour Windows, réseau non bridé, Wi-Fi sans économie d'énergie). Valeurs d'origine sauvegardées puis remises.
   const SP = 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile', GT = SP + '\\Tasks\\Games';
@@ -80,11 +80,34 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   const REC = ['Medal', 'obs64', 'obs32', 'StreamlabsOBS', 'XSplit.Core'];
   async function fondStart() {
     const stream = !!FL().stream, liste = stream ? APPS.filter(a => !['Medal'].includes(a)) : APPS;
-    { const l = await core.fond(liste, stream ? REC : []); if (l) { journal.ecrire('Applications en fond mises en retrait : ' + l.length); return l; } }
+    { const l = await core.fond(liste, stream ? REC : []); if (l) { journal.ecrire('Applications en fond mises en retrait : ' + l.length); try { calmeNoms = liste.slice(); const n = await core.calme(true, calmeNoms); if (n) journal.ecrire('Applications en fond rendues discrètes (mémoire, disque, 2 derniers cœurs) : ' + n + ' processus'); } catch {} return l; } }
     const r = await ps(`$o=@();Add-Type -Namespace VB -Name Mem -MemberDefinition '[System.Runtime.InteropServices.DllImport("psapi.dll")] public static extern bool EmptyWorkingSet(System.IntPtr h);';foreach($p in (Get-Process -Name ${liste.map(a => "'" + a + "'").join(',')} -EA SilentlyContinue)){try{$o+=[pscustomobject]@{i=$p.Id;p=[string]$p.PriorityClass};$p.PriorityClass='BelowNormal';[VB.Mem]::EmptyWorkingSet($p.Handle)|Out-Null}catch{}};${stream ? `foreach($p in (Get-Process -Name ${REC.map(a => "'" + a + "'").join(',')} -EA SilentlyContinue)){try{$o+=[pscustomobject]@{i=$p.Id;p=[string]$p.PriorityClass};$p.PriorityClass='AboveNormal'}catch{}};` : ''}if($o.Count){ConvertTo-Json -InputObject @($o) -Compress}else{'[]'}`);
     try { const l = JSON.parse(r.out || '[]'); journal.ecrire('Applications en fond mises en retrait : ' + l.length); return l; } catch { return []; }
   }
-  async function fondStop(l) { for (const x of l || []) if (/^[A-Za-z]+$/.test(x.p) && Number.isInteger(x.i)) if (!(await core.setprio(x.i, x.p))) await ps(`$q=Get-Process -Id ${x.i} -EA SilentlyContinue;if($q){try{$q.PriorityClass='${x.p}'}catch{}}`); }
+  const ANTI = ['EasyAntiCheat*', 'BEService*', 'BattlEye*', 'vgc', 'vgtray', 'EAAntiCheat*', 'FACEIT*', 'FiveM*', 'GTA5*', 'Voicemeeter*', 'steam*', 'Epic*', 'Riot*'];
+  const exclusions = (g) => [...String(g.proc).split('|'), ...REC, ...ANTI, ...((FL().garde || []).filter(x => /^[\w.*-]+$/.test(x)))];
+  // Réaction immédiate : un micro-blocage dont le coupable est un programme (≥ 15 % du processeur) → il est calmé tout de suite, rendu à la fin de la partie
+  const NOMS_PROT = /^(system|idle|registry|smss|csrss|wininit|winlogon|lsass|services|svchost|dwm|explorer|fontdrvhost|msmpeng|audiodg|vbcore|vb ?opti|electron)$/i;
+  async function reactif(nom, cpu, ms) {
+    const S = cur; if (!S || !S.gouv || FL().gouv === false) return;
+    const n = nom.replace(/\.exe$/i, ''); if (!/^[\w. -]+$/.test(n) || n.includes(' ') || NOMS_PROT.test(n)) return;
+    const g = GAMES.find(x => x.nom === S.jeu); if (!g) return;
+    const joker = (m, x) => new RegExp('^' + m.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$', 'i').test(x);
+    if (exclusions(g).some(m => joker(m, n))) return;
+    S.reac = S.reac || new Set(); if (S.reac.has(n) || S.reac.size >= 8) return;
+    const r = await core.calme(true, [n]); if (!r) return;
+    S.reac.add(n); S.calmes = S.calmes || []; S.calmes.push({ n, cpu: Number(cpu) || 0, mb: 0, r: 'blocage' });
+    journal.ecrire('OPTI JEUX : ' + n + ' calmé tout de suite (micro-blocage de ' + Math.round(ms) + ' ms, ' + (Number(cpu) || 0) + ' % du processeur)');
+  }
+  async function gouvStart(g) {
+    if (FL().gouv === false) return;
+    try { // gouverneur : calme en direct les programmes qui volent du processeur pendant la partie (rien n'est fermé)
+            const EXCL = exclusions(g);
+            const S = cur; if (!S) return; S.calmes = []; S.gouv = await core.gouv(EXCL, e => { if (!e) return; if (e.a === 'on' && e.n) { const dq = e.r === 'disque'; S.calmes.push({ n: String(e.n).slice(0, 40), cpu: Number(e.cpu) || 0, mb: Number(e.mb) || 0, r: dq ? 'disque' : 'cpu' }); journal.ecrire('OPTI JEUX : ' + e.n + ' calmé pendant la partie (' + (dq ? (Number(e.mb) || 0) + ' Mo/s sur le disque' : (Number(e.cpu) || 0) + ' % du processeur') + ')'); } else if (e.a === 'off' && e.n) journal.ecrire('OPTI JEUX : ' + e.n + ' rendu (calmé ou passé au premier plan)'); });
+          } catch {}
+  }
+  let calmeNoms = [];
+  async function fondStop(l) { if (calmeNoms.length) { try { await core.calme(false, calmeNoms); } catch {} calmeNoms = []; } for (const x of l || []) if (/^[A-Za-z]+$/.test(x.p) && Number.isInteger(x.i)) if (!(await core.setprio(x.i, x.p))) await ps(`$q=Get-Process -Id ${x.i} -EA SilentlyContinue;if($q){try{$q.PriorityClass='${x.p}'}catch{}}`); }
   // Mémoire « en attente » de Windows (cache) : vidée pendant le jeu quand la mémoire libre devient faible → moins de saccades. Rien n'est perdu.
   const PURGE = `Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public static class VBMem{[DllImport("advapi32.dll",SetLastError=true)]static extern bool OpenProcessToken(IntPtr h,uint a,out IntPtr t);[DllImport("advapi32.dll",SetLastError=true,CharSet=CharSet.Unicode)]static extern bool LookupPrivilegeValue(string s,string n,out long l);[DllImport("advapi32.dll",SetLastError=true)]static extern bool AdjustTokenPrivileges(IntPtr t,bool d,ref TP n,int l,IntPtr p,IntPtr r);[DllImport("ntdll.dll")]static extern int NtSetSystemInformation(int c,IntPtr i,int l);[StructLayout(LayoutKind.Sequential)]struct TP{public int Count;public long Luid;public int Attr;}public static int Purge(){IntPtr t;if(!OpenProcessToken(System.Diagnostics.Process.GetCurrentProcess().Handle,0x28,out t))return -1;TP p=new TP();p.Count=1;p.Attr=2;if(!LookupPrivilegeValue(null,"SeProfileSingleProcessPrivilege",out p.Luid))return -2;AdjustTokenPrivileges(t,false,ref p,0,IntPtr.Zero,IntPtr.Zero);IntPtr m=Marshal.AllocHGlobal(4);Marshal.WriteInt32(m,4);int r=NtSetSystemInformation(80,m,4);Marshal.FreeHGlobal(m);return r;}}';`;
   async function memoire(force) {
@@ -105,6 +128,10 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     await sysStart(s);
     await ps('ipconfig /flushdns');
     for (const n of SVC) { const r = await ps(`(Get-Service -Name '${n}' -EA SilentlyContinue).Status`); if (r.out === 'Running') { s.lat.svc.push(n); sauvSession(s); await ps(`Stop-Service -Name '${n}' -Force -EA SilentlyContinue`); } }
+    try { // tâches de maintenance Windows déjà en cours (diagnostic, défragmentation, nettoyage) : arrêtées, elles repartent seules plus tard
+      const r = await ps(`$n=0;foreach($t in 'Microsoft Compatibility Appraiser','ProgramDataUpdater','ScheduledDefrag','StartComponentCleanup','Consolidator'){$x=Get-ScheduledTask -TaskName $t -EA SilentlyContinue|Where-Object State -eq 'Running';if($x){$x|Stop-ScheduledTask -EA SilentlyContinue;$n++}};$n`);
+      const n = parseInt((r.out || '').trim().split('\n').pop(), 10) || 0; if (n) journal.ecrire('OPTI JEUX : ' + n + ' tâche(s) de maintenance Windows arrêtée(s) pendant la partie');
+    } catch {}
     try { os.setPriority(process.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); s.lat.prio = true; } catch {}
   }
   async function latenceStop(s) {
@@ -139,7 +166,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
         : `Connexion instable côté Internet (${pics.length} pics, ${perte} % de perte) alors que ta box répond bien : cela vient de ton fournisseur d'accès ou des serveurs du jeu. Essaie une autre région de jeu, ou contacte ton fournisseur si ça dure.`);
     }
     if (!causes.length) causes.push(c.freeze ? "Rien d'anormal côté PC : si ça ramait, c'est surtout " + (/fivem/i.test(s.jeu) ? 'le serveur (FiveM)' : 'les serveurs du jeu ou ta connexion') + " ou le jeu lui-même." : "Rien d'anormal côté PC. Active la détection des micro-freezes (page Micro-freezes) pour une analyse plus complète.");
-    const an = { jeu: s.jeu, debut: s.debut, fin, cpuMoy, cpuMax, ramMax, tmax: s.tmax || null, freezes: fr.length, ping: pingR, causes, resume: causes[0].slice(0, 110) };
+    const an = { jeu: s.jeu, debut: s.debut, fin, cpuMoy, cpuMax, ramMax, tmax: s.tmax || null, freezes: fr.length, calmes: (s.calmes || []).slice(0, 12), ping: pingR, causes, resume: causes[0].slice(0, 110) };
     const l = store.get('analyses') || []; l.push(an); store.set('analyses', l.slice(-20)); return an;
   }
   // VB OPTI se fait le plus discret possible pendant une partie : priorité basse + mode économie de Windows pour tous ses processus
@@ -180,7 +207,8 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
         if (c.actif) notify('FPS boost activé', g.nom + ' détecté.');
         if (c.actif) {
           const pf = c.profils[g.nom] || {};
-          await API.priorite(g.nom); try { const n = await core.eco(g.proc); if (n) journal.ecrire('Jeu sans mise en économie Windows (EcoQoS) : ' + n + ' processus'); } catch {}
+          await API.priorite(g.nom); try { const n = await core.eco(g.proc); if (n) journal.ecrire('Jeu sans mise en économie Windows (EcoQoS) : ' + n + ' processus'); const q = await core.jeuPrio(g.proc); if (q) journal.ecrire('Jeu en priorité disque haute : ' + q + ' processus'); } catch {}
+          await gouvStart(g);
           if (!c.lat) await sysStart(cur);
           cur.fond = await fondStart(); cur.timer = await timerStart(); cur.discret = true; await discret(true); // le boost FPS profite aussi des réglages système (priorité du jeu pour Windows)
           if (pf.power) { cur.power = await R.lire('power'); sauvSession(cur); await R.appliquer('power', pf.power, 'profil'); }
@@ -190,14 +218,14 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
              if (/\.exe$/i.test(path)) cur.fermes.push(path);
           }
         }
-        if (c.lat) { await new Promise(r => setTimeout(r, 45000)); /* on attend la fin du chargement du jeu avant les réglages : pas de saccade au lancement */ if (!cur) return; if (!cur.fond) cur.fond = await fondStart(); if (!cur.timer) { cur.timer = await timerStart(); } if (!cur.discret) { cur.discret = true; await discret(true); } await latenceStart(cur); notify('Mode sans délai', g.nom + ' : ' + ((cur.sys && cur.sys.ok) || 0) + ' réglage(s) système + réseau optimisés.'); }
+        if (c.lat) { await new Promise(r => setTimeout(r, 45000)); /* on attend la fin du chargement du jeu avant les réglages : pas de saccade au lancement */ if (!cur) return; if (!cur.fond) cur.fond = await fondStart(); if (!cur.timer) { cur.timer = await timerStart(); } if (!cur.discret) { cur.discret = true; await discret(true); } if (!cur.gouv) await gouvStart(g); await latenceStart(cur); notify('Mode sans délai', g.nom + ' : ' + ((cur.sys && cur.sys.ok) || 0) + ' réglage(s) système + réseau optimisés.'); }
         if (c.conc) { cur.conc = await API.concStart(); }
       } else if (g && cur && c.alerte && Date.now() - (cur.tt || 0) > 15000) { // alerte surchauffe : une mesure toutes les 15 s, seulement pendant un jeu
         cur.tt = Date.now(); const t = await API.temps(), seuil = Number(c.seuil) || 85, max = Math.max(t.cpu || 0, t.gpu || 0); cur.tmax = Math.max(cur.tmax || 0, max);
         if (max >= seuil && Date.now() - (cur.at || 0) > 180000) { cur.at = Date.now(); API.alerteSon(); notify('Surchauffe', `${t.cpu ? 'CPU ' + t.cpu + ' °C' : ''}${t.cpu && t.gpu ? ' · ' : ''}${t.gpu ? 'GPU ' + t.gpu + ' °C' : ''} (seuil ${seuil} °C). Vérifie ta ventilation.`); }
       } else if (!g && cur) {
         const s = cur; cur = null; API.enJeu(false); try { const an = analyser(s, c); if (an) notify('Partie terminée : ' + s.jeu, an.resume); } catch (e) { journal.ecrire('Analyse de partie : ' + e); }
-        timerStop(s.timer); if (s.discret) await discret(false); await fondStop(s.fond); await latenceStop(s); if (!s.lat && s.sys) await sysStop(s); if (s.conc) await API.concStop();
+        timerStop(s.timer); if (s.reac && s.reac.size) { try { await core.calme(false, [...s.reac]); } catch {} } if (s.gouv) { try { await s.gouv.stop(); } catch {} { const t = store.get('gouvTot') || { parties: 0, calmes: 0 }; t.parties++; t.calmes += (s.calmes || []).length; store.set('gouvTot', t); } store.set('gouvDern', { jeu: s.jeu, date: Date.now(), calmes: (s.calmes || []).slice(0, 12) }); } if (s.discret) await discret(false); await fondStop(s.fond); await latenceStop(s); if (!s.lat && s.sys) await sysStop(s); if (s.conc) await API.concStop();
         if (s.lat) notify('Mode sans délai terminé', 'Réglages remis.');
         if (c.actif) notify('FPS boost terminé', s.jeu + ' fermé : réglages remis.');
         store.set('partieCours', null);
@@ -417,10 +445,12 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       return { carte: b.carte || '', ver: (b.fab || '') + ' ' + (b.ver || ''), date: b.date || '', items: D };
     },
     ouvrir(k) { const u = { pilotes: 'https://www.amd.com/fr/support', pilotesNvidia: 'https://www.nvidia.com/fr-fr/drivers/', pilotesIntel: 'https://www.intel.fr/content/www/fr/fr/download-center/home.html', presentmon: 'https://github.com/GameTechDev/PresentMon/releases' }[k]; if (u) shell.openExternal(u); return !!u; },
+    gouvEtat: () => ({ garde: FL().garde || [], tot: store.get('gouvTot') || { parties: 0, calmes: 0 }, actif: !!(cur && cur.gouv), jeu: cur ? cur.jeu : null, calmes: cur && cur.calmes ? cur.calmes.slice(0, 12) : [], dern: store.get('gouvDern') || null, on: FL().gouv !== false, boost: !!(FL().actif || FL().lat) }),
     fpsGet: () => ({ ...FL(), apps: APPS, jeux: GAMES.map(g => g.nom) }),
     fpsSet(p) {
       const c = { ...FL() };
-      for (const k of ['actif', 'suivi', 'freeze', 'lat', 'conc', 'alerte', 'stream']) if (typeof p[k] === 'boolean') c[k] = p[k];
+      for (const k of ['actif', 'suivi', 'freeze', 'lat', 'conc', 'alerte', 'stream', 'gouv']) if (typeof p[k] === 'boolean') c[k] = p[k];
+      if (Array.isArray(p.garde)) c.garde = p.garde.map(x => String(x).replace(/\.exe$/i, '').trim()).filter(x => /^[\w.-]{1,40}$/.test(x)).slice(0, 30);
       if (Number.isFinite(p.seuil)) c.seuil = Math.max(60, Math.min(100, Math.round(p.seuil)));
       if (Array.isArray(p.ferme)) c.ferme = p.ferme.filter(x => APPS.includes(x));
       if (p.profils && typeof p.profils === 'object') { const o = {}; for (const g of GAMES) { const x = p.profils[g.nom]; if (x) o[g.nom] = { power: ['', 'perf', 'ultime'].includes(x.power) ? x.power : '', fermer: !!x.fermer }; } c.profils = o; }

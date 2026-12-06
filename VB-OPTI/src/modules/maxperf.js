@@ -1,6 +1,21 @@
 // Page « Performance max » : un seul bouton applique le maximum de performance et le minimum de latence, un seul bouton remet tout.
 // Rien de nouveau n'est inventé ici : on appelle les mêmes fonctions que les autres pages (réglages Windows, graphismes, FPS Boost, Sans délai, réseau).
-module.exports = ({ store, API, R }) => {
+module.exports = ({ store, API, R, ps }) => {
+  const DXK = 'HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences';
+  // « Optimisations pour les jeux en fenêtré » de Windows 11 : le jeu en plein écran fenêtré passe en affichage direct (moins de délai). Valeur d'origine gardée.
+  async function dxFenetre(on) {
+    if (on) {
+      const r = await ps(`$k='${DXK}';if(-not(Test-Path $k)){New-Item $k -Force|Out-Null};$v=(Get-ItemProperty $k -Name DirectXUserGlobalSettings -EA SilentlyContinue).DirectXUserGlobalSettings;if($null -eq $v){'NONE'}else{$v}`);
+      const av = (r.out || '').trim(); if (!store.get('dxAvant')) store.set('dxAvant', av || 'NONE');
+      if (/SwapEffectUpgradeEnable=1/i.test(av)) return true;
+      const nv = (av && av !== 'NONE' ? av.replace(/SwapEffectUpgradeEnable=\d;?/i, '').replace(/;?$/, ';') : '') + 'SwapEffectUpgradeEnable=1;';
+      await ps(`Set-ItemProperty '${DXK}' -Name DirectXUserGlobalSettings -Value '${nv.replace(/'/g, '')}' -EA Stop`); return true;
+    }
+    const av = store.get('dxAvant'); if (!av) return false;
+    if (av === 'NONE') await ps(`Remove-ItemProperty '${DXK}' -Name DirectXUserGlobalSettings -EA SilentlyContinue`);
+    else await ps(`Set-ItemProperty '${DXK}' -Name DirectXUserGlobalSettings -Value '${String(av).replace(/'/g, '')}' -EA SilentlyContinue`);
+    store.set('dxAvant', null); return true;
+  }
   const defauts = () => (R && R.defauts) || {};
   const graphChoix = () => API.grInfo().filter(g => g.edit && g.existe && g.presets.length).map(g => ({ nom: g.nom, preset: g.presets.some(p => p.k === 'lat') ? 'lat' : (g.presets.some(p => p.k === 'fps') ? 'fps' : null), n: 0 })).filter(g => g.preset);
   return {
@@ -19,6 +34,8 @@ module.exports = ({ store, API, R }) => {
       try { API.fpsSet({ actif: true, suivi: true, lat: true, freeze: true, conc: true }); A('FPS Boost + Sans délai + détection des micro-freezes + mode concentration', true, 'actifs dès le prochain jeu'); } catch (e) { A('FPS Boost', false, String(e.message || e)); }
       let net = false; try { net = await API.carteLatence(true); A('Carte réseau en faible latence', true, net ? 'appliqué (la connexion a coupé 2-3 s)' : 'déjà optimale ou non modifiable'); } catch (e) { A('Carte réseau', false, String(e.message || e)); }
       try { await API.qosJeux(true); A('Trafic des jeux prioritaire (QoS)', true, 'actif jusqu\'au redémarrage du PC'); } catch (e) { A('QoS', false, String(e.message || e)); }
+      try { await dxFenetre(true); A('Affichage direct des jeux en fenêtré (Windows 11)', true, 'appliqué'); } catch (e) { A('Affichage direct en fenêtré', false, String(e.message || e)); }
+      try { await ps('ipconfig /flushdns | Out-Null'); A('Cache DNS vidé (premières connexions plus rapides)', true, ''); } catch {}
       store.set('maxPerf', { date: Date.now(), graph: g, net });
       return { ok: true, out, redem: true };
     },
@@ -28,6 +45,7 @@ module.exports = ({ store, API, R }) => {
       try { await API.carteLatence(false); await API.qosJeux(false); A('Réseau (carte et priorité)', true, 'remis comme avant'); } catch (x) { A('Réseau', false, String(x.message || x)); }
       for (const nom of Object.keys(store.get('graph') || {})) { const r = await API.grRestaurer(nom); A('Graphismes ' + nom, !!r.ok, r.ok ? 'remis' : r.t); }
       try { const d = defauts(); let n = 0; for (const [k, v] of Object.entries(d)) { if (['nagle', 'transp', 'cpumin', 'hags'].includes(k)) continue; if (await R.appliquer(k, v, 'defauts')) n++; } A('Réglages Windows', true, n + ' remis par défaut'); } catch (x) { A('Réglages Windows', false, String(x.message || x)); }
+      try { await dxFenetre(false); A('Affichage direct en fenêtré', true, 'remis comme avant'); } catch {}
       store.set('maxPerf', null);
       return { ok: true, out };
     }

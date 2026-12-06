@@ -421,7 +421,7 @@ Object.assign(API, require('./modules/jeux2')({ ps, si, store, API, GAMES }));
 Object.assign(API, require('./modules/extras')({ ps, si, store, R, GAMES, API, shell, dialog, getWin: () => win, notify: (t, b) => { if ((store.get('prefs') || {}).notif !== false) new Notification({ title: t, body: b, icon: ICONE_NOTIF, silent: false }).show(); } }));
 Object.assign(API, require('./modules/outils')({ ps, store, API }));
 Object.assign(API, require('./modules/carte')({ ps, store, API, GAMES }));
-Object.assign(API, require('./modules/maxperf')({ store, API, R }));
+Object.assign(API, require('./modules/maxperf')({ store, API, R, ps }));
 setTimeout(() => { try { API.live(); } catch {} }, 2500); // préchauffe la mesure de la carte graphique : le tableau de bord n'affiche plus « n/d » au premier affichage
 Object.assign(API, require('./modules/acces')({ store, journal, getWin: () => win, API }));
 Object.assign(API, require('./modules/admin')({ store, journal, API }));

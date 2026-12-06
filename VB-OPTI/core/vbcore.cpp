@@ -21,6 +21,7 @@
 #include <pdhmsg.h>
 #include <string>
 #include <vector>
+#include <map>
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -397,6 +398,60 @@ static int ecoPidCmd(const std::vector<W>& a) {
   return 0;
 }
 
+
+// ---------- « calme » : les applications en fond (navigateur, Discord…) deviennent discrètes pour la mémoire, le disque et le processeur ----------
+// on  : priorité mémoire très basse (leurs pages sont reprises en premier), priorité disque très basse, limitées aux 2 derniers cœurs logiques
+// off : tout remis (priorité mémoire/disque normales, tous les cœurs). Les processus Windows sont protégés et ne sont jamais touchés.
+typedef LONG (NTAPI *NtSetInformationProcess_t)(HANDLE, ULONG, PVOID, ULONG);
+struct MemPrio { ULONG MemoryPriority; };
+static NtSetInformationProcess_t ntSetInfo() { HMODULE n = GetModuleHandleW(L"ntdll.dll"); return n ? (NtSetInformationProcess_t)GetProcAddress(n, "NtSetInformationProcess") : nullptr; }
+static void prioMemIo(HANDLE h, ULONG mem, ULONG io) {
+  HMODULE k = GetModuleHandleW(L"kernel32.dll");
+  SetProcessInformation_t spi = k ? (SetProcessInformation_t)GetProcAddress(k, "SetProcessInformation") : nullptr;
+  if (spi) { MemPrio m = { mem }; spi(h, 0, &m, sizeof(m)); }          // ProcessMemoryPriority
+  NtSetInformationProcess_t nt = ntSetInfo();
+  if (nt) { ULONG v = io; nt(h, 33, &v, sizeof(v)); }                  // ProcessIoPriority
+}
+static int calmeCmd(const std::vector<W>& a) {
+  if (a.size() < 2 || (a[0] != L"on" && a[0] != L"off")) { err("on|off puis des noms"); return 2; }
+  bool on = a[0] == L"on";
+  std::vector<W> m(a.begin() + 1, a.end());
+  int n = 0;
+  for (auto& p : listeProcs(m)) {
+    if (protege(p.nom)) continue;
+    HANDLE h = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_INFORMATION, FALSE, p.pid);
+    if (!h) continue;
+    prioMemIo(h, on ? 1 : 5, on ? 0 : 2);
+    DWORD_PTR pm = 0, sm = 0;
+    if (GetProcessAffinityMask(h, &pm, &sm) && sm) {
+      int cpus = 0; for (DWORD_PTR x = sm; x; x >>= 1) cpus += (int)(x & 1);
+      if (!on) SetProcessAffinityMask(h, sm);
+      else if (cpus >= 8) { // les 2 derniers cœurs logiques : le jeu garde les autres
+        DWORD_PTR bit = (DWORD_PTR)1 << (sizeof(DWORD_PTR) * 8 - 1), nouv = 0; int pris = 0;
+        for (; bit && pris < 2; bit >>= 1) if (sm & bit) { nouv |= bit; pris++; }
+        if (nouv) SetProcessAffinityMask(h, nouv);
+      }
+    }
+    CloseHandle(h); n++;
+  }
+  out(std::to_string(n));
+  return 0;
+}
+// « jeuprio » : le jeu garde sa mémoire en priorité normale et passe en priorité disque haute (si Windows l'autorise)
+static int jeuPrioCmd(const std::vector<W>& a) {
+  if (a.empty()) { err("noms attendus"); return 2; }
+  int n = 0;
+  for (auto& p : listeProcs(a)) {
+    if (protege(p.nom)) continue;
+    HANDLE h = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_INFORMATION, FALSE, p.pid);
+    if (!h) continue;
+    prioMemIo(h, 5, 3);
+    CloseHandle(h); n++;
+  }
+  out(std::to_string(n));
+  return 0;
+}
+
 // ---------- Détecteur de micro-blocages du PC (« stall ») ----------
 // Un fil très prioritaire dort 5 ms en boucle et mesure son réveil : si Windows le réveille en retard de plus que le seuil,
 // c'est que TOUT le PC a eu un blocage (pilote, disque, processeur saturé...). Chaque blocage est écrit en une ligne JSON.
@@ -528,6 +583,106 @@ static int stallCmd(const std::vector<W>& a) {
   return 0;
 }
 
+// ---------- « gouv » : gouverneur de la partie ----------
+// Toutes les 2 s, regarde chaque programme. Un programme (hors jeu, hors Windows, hors enregistrement/stream) qui consomme >= 7 % du processeur
+// pendant 2 mesures de suite est calmé : priorité basse + mode économie + mémoire/disque derrière le jeu. Dès qu'il se calme (< 2 % pendant 10 s),
+// ou quand la partie se termine, tout lui est rendu. Chaque action est écrite en une ligne JSON.
+struct Calme { DWORD classe; int bas; W nom; };
+static bool sousWindows(HANDLE h) {
+  wchar_t b[MAX_PATH * 2]; DWORD n = MAX_PATH * 2;
+  if (!QueryFullProcessImageNameW(h, 0, b, &n)) return true; // chemin illisible : on ne touche pas
+  W m = minus(W(b, n));
+  return m.compare(0, 11, L"c:\\windows\\") == 0;
+}
+static void rendre(DWORD pid, const Calme& c) {
+  HANDLE h = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_INFORMATION, FALSE, pid);
+  if (!h) return;
+  SetPriorityClass(h, c.classe);
+  HMODULE k = GetModuleHandleW(L"kernel32.dll");
+  SetProcessInformation_t spi = k ? (SetProcessInformation_t)GetProcAddress(k, "SetProcessInformation") : nullptr;
+  if (spi) { PowerThrottle t = { 1, 0, 0 }; spi(h, 4, &t, sizeof(t)); }
+  prioMemIo(h, 5, 2);
+  CloseHandle(h);
+}
+static int gouvCmd(const std::vector<W>& excl) {
+  SYSTEM_INFO si; GetSystemInfo(&si); int ncpu = si.dwNumberOfProcessors > 0 ? (int)si.dwNumberOfProcessors : 1;
+  std::map<DWORD, std::pair<ULONGLONG, ULONGLONG>> prev; // pid -> (temps processeur, horloge) en 100 ns
+  std::map<DWORD, int> chaud, froid; std::map<DWORD, Calme> calmes; std::map<DWORD, ULONGLONG> prevIo;
+  HMODULE k = GetModuleHandleW(L"kernel32.dll");
+  SetProcessInformation_t spi = k ? (SetProcessInformation_t)GetProcAddress(k, "SetProcessInformation") : nullptr;
+  HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+  DWORD moi = GetCurrentProcessId();
+  out("{\"a\":\"debut\"}");
+  for (;;) {
+    FILETIME now; GetSystemTimeAsFileTime(&now); ULONGLONG t = ft(now);
+    HANDLE sn = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    std::map<DWORD, bool> vivants;
+    DWORD av = 0; { HWND w = GetForegroundWindow(); if (w) GetWindowThreadProcessId(w, &av); } // programme au premier plan : jamais calmé (et rendu tout de suite)
+    MEMORYSTATUSEX ms; ms.dwLength = sizeof(ms); GlobalMemoryStatusEx(&ms);
+    if (sn != INVALID_HANDLE_VALUE) {
+      PROCESSENTRY32W e; e.dwSize = sizeof(e);
+      if (Process32FirstW(sn, &e)) do {
+        DWORD pid = e.th32ProcessID; if (pid <= 4 || pid == moi) continue;
+        W b = baseNom(e.szExeFile);
+        HANDLE h = OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_INFORMATION | PROCESS_SET_QUOTA, FALSE, pid);
+        if (!h) { h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid); if (!h) continue; }
+        FILETIME c0, x0, k0, u0;
+        if (GetProcessTimes(h, &c0, &x0, &k0, &u0)) {
+          ULONGLONG cpu = ft(k0) + ft(u0); vivants[pid] = true;
+          auto it = prev.find(pid); int pct = 0; double mbs = 0;
+          IO_COUNTERS io; ULONGLONG ioNow = 0; if (GetProcessIoCounters(h, &io)) ioNow = io.ReadTransferCount + io.WriteTransferCount;
+          if (it != prev.end() && t > it->second.second) {
+            pct = (int)((cpu - it->second.first) * 100 / (t - it->second.second) / ncpu);
+            auto ii = prevIo.find(pid); if (ii != prevIo.end() && ioNow >= ii->second) mbs = (double)(ioNow - ii->second) * 1e7 / (double)(t - it->second.second) / 1048576.0;
+          }
+          bool known = it != prev.end(); prev[pid] = { cpu, t }; prevIo[pid] = ioNow;
+          if (known) {
+            auto cm = calmes.find(pid);
+            if (cm != calmes.end()) {
+              if (pid == av) { rendre(pid, cm->second); out("{\"a\":\"off\",\"pid\":" + std::to_string((unsigned long)pid) + ",\"n\":\"" + jsonEsc(u8(cm->second.nom).c_str()) + "\"}"); calmes.erase(cm); froid.erase(pid); chaud.erase(pid); }
+              else if (pct < 2 && mbs < 2) { if (++froid[pid] >= 5) { rendre(pid, cm->second); out("{\"a\":\"off\",\"pid\":" + std::to_string((unsigned long)pid) + ",\"n\":\"" + jsonEsc(u8(cm->second.nom).c_str()) + "\"}"); calmes.erase(cm); froid.erase(pid); chaud.erase(pid); } }
+              else froid[pid] = 0;
+            } else if ((pct >= 7 || mbs >= 20) && pid != av && !protege(b) && calmes.size() < 12) {
+              bool exclu = minus(b) == L"vbcore" || minus(b).compare(0, 6, L"vb opt") == 0;
+              for (auto& x : excl) if (joker(b, x)) { exclu = true; break; }
+              // programmes de Windows qui chargent le PC pendant une partie (mises à jour, indexation, télémétrie) : calmés aussi, jamais fermés
+              static const wchar_t* winOk[] = { L"tiworker", L"trustedinstaller", L"compattelrunner", L"searchindexer", L"searchprotocolhost", L"searchfilterhost", L"mousocoreworker", L"usocoreworker", L"devicecensus", L"sihclient", L"musnotification", L"wsappx", L"msedgewebview2", L"smartscreen" };
+              bool winCalmable = false; { W mb = minus(b); for (auto x : winOk) if (mb == x) { winCalmable = true; break; } }
+              if (!exclu && (winCalmable || !sousWindows(h))) {
+                if (++chaud[pid] >= 2) {
+                  DWORD cl = GetPriorityClass(h);
+                  if (cl == NORMAL_PRIORITY_CLASS || cl == ABOVE_NORMAL_PRIORITY_CLASS || cl == HIGH_PRIORITY_CLASS) {
+                    if (SetPriorityClass(h, BELOW_NORMAL_PRIORITY_CLASS)) {
+                      if (spi) { PowerThrottle tt = { 1, 1, 1 }; spi(h, 4, &tt, sizeof(tt)); }
+                      prioMemIo(h, 3, 1);
+                      if (ms.dwMemoryLoad >= 80) EmptyWorkingSet(h); // mémoire presque pleine : elle rend la sienne au jeu
+                      calmes[pid] = { cl, 0, b }; froid[pid] = 0;
+                      out("{\"a\":\"on\",\"pid\":" + std::to_string((unsigned long)pid) + ",\"n\":\"" + jsonEsc(u8(b).c_str()) + "\",\"cpu\":" + std::to_string(pct) + ",\"mb\":" + std::to_string((int)mbs) + ",\"r\":\"" + (mbs >= 20 && pct < 7 ? "disque" : "cpu") + "\"}");
+                    }
+                  }
+                  chaud[pid] = 0;
+                }
+              }
+            } else chaud[pid] = 0;
+          }
+        }
+        CloseHandle(h);
+      } while (Process32NextW(sn, &e));
+      CloseHandle(sn);
+    }
+    for (auto it = prev.begin(); it != prev.end();) { if (!vivants.count(it->first)) { prevIo.erase(it->first); calmes.erase(it->first); chaud.erase(it->first); froid.erase(it->first); it = prev.erase(it); } else ++it; }
+    bool fin = false;
+    for (int i = 0; i < 20 && !fin; i++) { // 2 s, en vérifiant chaque 100 ms que l'application est toujours là
+      Sleep(100); DWORD n = 0;
+      if (in && in != INVALID_HANDLE_VALUE && GetFileType(in) == FILE_TYPE_PIPE && !PeekNamedPipe(in, nullptr, 0, nullptr, &n, nullptr)) fin = true;
+    }
+    if (fin) break;
+  }
+  for (auto& c : calmes) rendre(c.first, c.second);
+  out("{\"a\":\"fin\",\"n\":" + std::to_string((int)calmes.size()) + "}");
+  return 0;
+}
+
 int main() {
   int argc = 0;
   LPWSTR* av = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -536,7 +691,7 @@ int main() {
   std::vector<W> a;
   for (int i = 2; i < argc; i++) a.push_back(av[i]);
   int r = 1;
-  if (c == L"ver") { out("vbcore 5"); r = 0; }
+  if (c == L"ver") { out("vbcore 9"); r = 0; }
   else if (c == L"procs") r = procs();
   else if (c == L"regget" && a.size() == 2) r = regget(a[0], a[1]);
   else if (c == L"regset" && a.size() == 3) r = regset(a[0], a[1], a[2]);
@@ -549,6 +704,9 @@ int main() {
   else if (c == L"timer") r = timerCmd(a);
   else if (c == L"eco") r = ecoCmd(a);
   else if (c == L"ecopid") r = ecoPidCmd(a);
+  else if (c == L"calme") r = calmeCmd(a);
+  else if (c == L"gouv") r = gouvCmd(a);
+  else if (c == L"jeuprio") r = jeuPrioCmd(a);
   else if (c == L"size") r = sizeCmd(a);
   else if (c == L"clean") r = cleanCmd(a);
   else err("commande inconnue");

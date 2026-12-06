@@ -94,15 +94,21 @@ P.preuve = async () => {
   <div class="card nofold"><b>Tes dernières parties</b>${pa.length ? pa.map(x => `<div class="pj"><b>${E(x.jeu)}</b><span>${new Date(x.debut).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' })} · ${dur(x)}</span><span>${x.fps ? Math.round(x.fps) + ' FPS · low ' + Math.round(x.low) : 'FPS non mesurés'}</span><span>${x.gouv ? 'OPTI JEUX actif' + (x.calmes ? ' · ' + x.calmes + ' calmé(s)' : '') : 'sans OPTI JEUX'}</span></div>`).join('') : '<p class="mut">Pas encore de partie suivie. Active le suivi dans FPS boost puis lance un jeu.</p>'}</div>`;
 };
 
-// ---- Jouer : une carte par jeu
+// ---- Jouer : une carte par jeu, un bouton pour lancer optimisé
 P.jouer = async () => {
-  const [det, pa, g] = await Promise.all([api('jeux').catch(() => []), api('parties').catch(() => []), api('gouvEtat').catch(() => null)]);
-  const noms = (g && g.jeux) || ['Fortnite', 'FiveM', 'VALORANT', 'GTA V'], der = n => pa.filter(x => x.jeu === n).pop();
+  const [L, pa] = await Promise.all([api('jeuxInfo').catch(() => []), api('parties').catch(() => [])]);
+  const tri = L.filter(g => g.detecte || g.base).sort((a, b) => (b.enCours - a.enCours) || (b.detecte - a.detecte)), der = n => pa.filter(x => x.jeu === n).pop();
   const dur = x => { const m = Math.max(1, Math.round((x.fin - x.debut) / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') : m + ' min'; };
-  $('#page').innerHTML = head('Jouer', 'Jouer', 'Choisis ton jeu.') + `<div class="jg">` + noms.map(n => { const d = der(n), ok = det.includes(n), [c1, c2] = (typeof GCOL !== 'undefined' && GCOL[n]) || ['#8c7dff', '#1c1740'];
-    return `<a class="jc ${ok ? '' : 'off'}" data-j="${E(n)}" style="--c1:${c1};--c2:${c2}"><h3>${E(n)}</h3><span>${ok ? (d ? 'Dernière partie : ' + new Date(d.debut).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' }) + ' · ' + dur(d) + (d.fps ? ' · ' + Math.round(d.fps) + ' FPS' : '') : 'Détecté · jamais suivi') : 'Non détecté sur ce PC'}</span></a>`; }).join('') + `</div>
-  <p class="mut" style="margin:18px 4px">Touche un jeu pour régler ses graphismes, ses caches et sa priorité.</p>`;
-  document.querySelectorAll('#page [data-j]').forEach(a => a.onclick = () => { JG = a.dataset.j; go('jeux'); });
+  $('#page').innerHTML = head('Jouer', 'Jouer', 'Choisis ton jeu.') + `<div class="jg">` + tri.map(g => { const n = g.nom, d = der(n), [c1, c2] = (typeof GCOL !== 'undefined' && GCOL[n]) || ['#8c7dff', '#1c1740'];
+    return `<div class="jc ${g.detecte ? '' : 'off'}" style="--c1:${c1};--c2:${c2}"><div><h3>${E(n)}</h3><span>${g.enCours ? '● En cours de jeu' : g.detecte ? (d ? 'Dernière partie : ' + new Date(d.debut).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' }) + ' · ' + dur(d) + (d.fps ? ' · ' + Math.round(d.fps) + ' FPS' : '') : 'Détecté sur ce PC') : 'Non détecté'}</span></div>
+      <div class="jb">${g.detecte && g.lancer ? `<button class="b1" data-l="${E(n)}">▶ Lancer</button>` : ''}${g.detecte ? `<button class="b2" data-b="${E(n)}">Réglages</button>` : ''}</div></div>`; }).join('') + `</div>
+  <p class="mut" style="margin:18px 4px"><a class="lk" id="jt">Tous les jeux et ajouter un jeu</a></p>`;
+  $('#jt').onclick = () => go('jeux');
+  document.querySelectorAll('#page [data-b]').forEach(b => b.onclick = () => { JG = b.dataset.b; go('fps'); });
+  document.querySelectorAll('#page [data-l]').forEach(b => b.onclick = async () => {
+    const n = b.dataset.l;
+    if (!await modal('Lancer ' + n + ' en mode optimisé', '<p>VB OPTI applique tes réglages de performance, puis lance le jeu. Tout est remis à la fermeture.</p>' + (n === 'FiveM' ? '<p><b>FiveM seulement :</b> il sera lancé sans mode administrateur (FiveM ne le supporte pas).</p>' : ''), 'Lancer')) return;
+    const r = await api('modePartie', n); modal('Mode partie', `<p>${r ? 'Jeu lancé. Bonne partie !' : 'Lancement impossible (jeu introuvable).'}</p>`, 'OK', ''); });
 };
 
 // ---- OPTI JEUX : un état, la chronologie, trois interrupteurs

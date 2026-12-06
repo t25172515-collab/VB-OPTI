@@ -573,3 +573,222 @@ input[type=checkbox],input[type=checkbox]::after{transition-duration:.14s!import
 /* v2.26 : le rond de mise à jour tourne toujours (même en jeu, fenêtre en retrait ou animations réduites) */
 html #majov .sp,html.enjeu #majov .sp,html.cache #majov .sp,html.pause #majov .sp,.enjeu #majov .sp,.pause #majov .sp{animation:majspin 1s linear infinite!important;animation-play-state:running!important;animation-duration:1s!important;animation-iteration-count:infinite!important}
 @media (prefers-reduced-motion:reduce){html #majov .sp{animation:majspin 1s linear infinite!important}}
+
+/* ===================== v3 : refonte visuelle complète (même thème sombre, plus propre et plus fluide) ===================== */
+:root{--bg:#0c0d10;--bg2:#0f1114;--s1:#14161a;--s2:#1a1d22;--s3:#21252b;--line:#ffffff0f;--line2:#ffffff1a;--txt:#eef0f3;--mut:#8b93a1;--r:16px;--e:cubic-bezier(.22,.9,.3,1)}
+html,body{background:var(--bg);color:var(--txt)}
+body{font:600 13px/1.5 'Montserrat','Segoe UI',sans-serif;letter-spacing:.005em;-webkit-font-smoothing:antialiased}
+*{scrollbar-width:thin;scrollbar-color:#2a2e36 transparent}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#262a31;border-radius:10px;border:3px solid transparent;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:#343a44;background-clip:padding-box;border:3px solid transparent}
+
+/* structure */
+main{padding:28px 40px 64px;background:radial-gradient(900px 420px at 15% -10%,#ffffff08,transparent 70%),var(--bg)!important}
+#nav{width:236px;background:var(--bg2)!important;border-right:1px solid var(--line);padding:12px 10px}
+#nav h4,#nav .sec{margin:18px 12px 6px;font-size:10px;font-weight:800;letter-spacing:.16em;color:#5f6775;text-transform:uppercase}
+#nav a{padding:9px 12px;border-radius:12px;color:#a4acba;font-weight:700;gap:10px;transition:background .16s,color .16s}
+#nav a:hover{background:#ffffff09;color:#fff}
+#nav a.on{background:#ffffff12!important;color:#fff;box-shadow:inset 0 0 0 1px var(--line)}
+#nav a::before{left:-10px;top:26%;bottom:26%;width:3px;background:#fff;box-shadow:none;border-radius:0 3px 3px 0}
+.mi{width:28px;height:28px;border-radius:9px;background:var(--s2)!important;border:1px solid var(--line)!important}
+#nav a.on .mi{background:#fff!important;border-color:#fff!important}#nav a.on .mi svg{stroke:#0c0d10!important}
+#nav a:not(.on):hover .mi{background:var(--s3)!important;border-color:var(--line2)!important}#nav a:not(.on):hover .mi svg{stroke:#fff!important}
+
+/* titres */
+.top{margin-bottom:22px}.top h1,h1{font-size:28px;font-weight:800;letter-spacing:-.03em;line-height:1.15}
+h1{background:none!important;-webkit-text-fill-color:currentColor;color:#fff}
+.top h1::after{content:'';display:block;width:34px;height:3px;border-radius:3px;background:#fff;margin-top:10px;opacity:.9}
+.mut,small.mut,.top small{color:var(--mut)!important;font-weight:600}
+
+/* cartes */
+.card{background:var(--s1)!important;border:1px solid var(--line)!important;border-radius:var(--r)!important;padding:22px 24px;margin-bottom:16px;box-shadow:0 1px 0 #ffffff06 inset,0 10px 30px -18px #000;transition:border-color .2s,transform .22s var(--e),background .2s;contain:layout paint}
+.card:hover{border-color:var(--line2)!important}
+.card>b:first-child,.card>h3:first-child{display:block;font-size:14px;font-weight:800;letter-spacing:-.005em;margin-bottom:8px}
+.card p{margin:6px 0;line-height:1.6}.card ul{padding-left:20px;margin:8px 0}.card li{margin:5px 0;line-height:1.55}
+.g2,.g2b{gap:16px}.row{gap:10px}
+
+/* boutons */
+button.b1,button.b2,.b1,.b2{border:0;border-radius:11px;padding:10px 18px;font:800 12.5px 'Montserrat',sans-serif;letter-spacing:.01em;cursor:pointer;transition:transform .14s var(--e),background .18s,box-shadow .18s,opacity .18s,color .18s}
+.b1{background:#fff!important;color:#0c0d10!important;box-shadow:0 6px 20px -8px #ffffff55!important}
+.b1:hover{transform:translateY(-1px);box-shadow:0 10px 26px -8px #ffffff77!important;filter:none}
+.b2{background:var(--s3)!important;color:#e6e9ee!important;box-shadow:inset 0 0 0 1px var(--line)}
+.b2:hover{background:#2a2f37!important;transform:translateY(-1px);box-shadow:inset 0 0 0 1px var(--line2)}
+button:active{transform:scale(.97)!important}
+button:disabled,.b1:disabled,.b2:disabled{opacity:.4;cursor:not-allowed;transform:none!important;box-shadow:none!important}
+button.mini,.mini{padding:6px 12px;font-size:11.5px;border-radius:9px}
+
+/* champs */
+input[type=text],input[type=number],input[type=search],input:not([type]),select,textarea{background:var(--bg)!important;border:1px solid var(--line2)!important;color:var(--txt)!important;border-radius:11px!important;padding:9px 12px;font:700 12.5px 'Montserrat',sans-serif;transition:border-color .16s,box-shadow .16s}
+input:focus,select:focus,textarea:focus{outline:none!important;border-color:#ffffff66!important;box-shadow:0 0 0 3px #ffffff14}
+input[type=checkbox]{width:17px;height:17px;border-radius:6px;accent-color:#fff;cursor:pointer}
+
+/* pastilles, barres, badges */
+.pill,.pk,.pw,.adm{border-radius:999px!important;padding:4px 12px;font-size:11px;font-weight:800;letter-spacing:.02em}
+.bar{height:8px;border-radius:999px;background:#ffffff0d}.bar i{border-radius:999px;background:linear-gradient(90deg,#3ddc84,#8af0bb)}
+.al{border-radius:12px;background:#ffffff08;border:1px solid var(--line);padding:10px 14px}
+
+/* fenêtres */
+.ov{background:#05060896;backdrop-filter:none!important;animation:fade .16s ease-out}
+.box{background:var(--s1)!important;border:1px solid var(--line2)!important;border-radius:20px!important;padding:26px 28px;box-shadow:0 40px 90px -20px #000;animation:pop3 .26s var(--e)}
+@keyframes pop3{from{opacity:0;transform:translateY(12px) scale(.97)}to{opacity:1;transform:none}}
+.toast{background:var(--s2)!important;border:1px solid var(--line2);border-radius:14px}
+
+/* transitions de page : seulement opacité + translation (GPU, sans flou) */
+@keyframes pg{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#page.in{animation:pg .22s var(--e)!important;filter:none!important}
+#page.in .fxi,#page.in .card{animation:rise3 .34s var(--e) backwards;animation-delay:calc(min(var(--i,0),6)*28ms)}
+@keyframes rise3{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.card::after,.sheen{display:none!important}
+*{text-rendering:optimizeLegibility}
+.jeu:hover,.tab:hover{transform:translateY(-2px)}
+@media (prefers-reduced-motion:reduce){#page.in,#page.in .card,.box{animation:none!important}}
+
+/* v3b : finitions (interrupteurs, relief des cartes, mouvement doux) */
+.card{background:linear-gradient(180deg,#171a1f,#121418)!important;border-color:#ffffff10!important;box-shadow:0 1px 0 #ffffff0d inset,0 18px 40px -26px #000}
+.card:hover{border-color:#ffffff22!important;box-shadow:0 1px 0 #ffffff12 inset,0 22px 46px -26px #000}
+input[type=checkbox]:not(.nosw){appearance:none;-webkit-appearance:none;width:40px;height:23px;border-radius:999px;background:#2a2f37;border:1px solid #ffffff14;position:relative;cursor:pointer;vertical-align:-6px;margin-right:8px;transition:background .22s var(--e),border-color .22s;flex:none}
+input[type=checkbox]:not(.nosw)::after{content:'';position:absolute;top:2px;left:2px;width:17px;height:17px;border-radius:50%;background:#aab1bd;transition:transform .26s var(--e),background .2s;box-shadow:0 2px 6px #0006}
+input[type=checkbox]:not(.nosw):checked{background:#3ddc84;border-color:#3ddc84}
+input[type=checkbox]:not(.nosw):checked::after{transform:translateX(17px);background:#fff}
+input[type=checkbox]:not(.nosw):hover{border-color:#ffffff33}
+#page ul input[type=checkbox],#page .gj input[type=checkbox][data-n]{width:18px;height:18px;border-radius:6px;vertical-align:-4px}
+#page ul input[type=checkbox]::after,#page [data-n]::after{display:none}
+#page ul input[type=checkbox]:checked::after,#page [data-n]:checked::after{display:block;content:'✓';position:absolute;inset:0;transform:none;background:none;box-shadow:none;color:#0c0d10;font:800 12px/16px 'Montserrat';text-align:center}
+#page ul input[type=checkbox]:checked,#page [data-n]:checked{background:#fff;border-color:#fff}
+.b1:hover{box-shadow:0 12px 30px -8px #ffffff88!important}
+.bar i{box-shadow:0 0 12px #3ddc8466}
+#nav a{transition:background .18s var(--e),color .18s,transform .2s var(--e)}#nav a:hover{transform:translateX(2px)}#nav a.on:hover{transform:none}
+.card,.b1,.b2,.jeu,.tab{will-change:auto}
+h1{font-size:30px}
+.top h1::after{width:40px;height:4px;background:linear-gradient(90deg,#fff,#ffffff00 140%)}
+main{scroll-behavior:smooth}
+
+/* v3c : textes plus petits */
+body{font-size:12px;line-height:1.5}
+h1,.top h1{font-size:25px}
+.card>b:first-child,.card>h3:first-child{font-size:13px}
+.card p,.card li,.card label,.card td{font-size:11.5px;line-height:1.55}
+.mut,small,.top small{font-size:11px}
+#nav a{font-size:12px;padding:8px 12px}#nav h4,#nav .sec{font-size:9.5px}
+.mi{width:26px;height:26px}
+button.b1,button.b2,.b1,.b2{font-size:11.5px;padding:9px 16px}
+input,select,textarea{font-size:11.5px!important}
+.pill,.pk,.pw,.adm{font-size:10.5px}
+.sc{font-size:28px}
+.box{font-size:12px}.box h2{font-size:17px}
+main{padding:24px 34px 56px}
+
+/* v3d : plus sombre, noir et gris fondu, très peu de couleur */
+:root{--bg:#050506;--bg2:#070708;--s1:#0c0d0f;--s2:#121316;--s3:#18191d;--line:#ffffff0c;--line2:#ffffff17;--mut:#7d8491;--ring:#f2f2f4;--ac:#f2f2f4}
+html,body{background:#050506}
+main{background:linear-gradient(180deg,#0d0e10 0%,#08090a 38%,#050506 100%)!important}
+#nav{background:linear-gradient(180deg,#09090a,#050506)!important;border-right:1px solid #ffffff08}
+.card{background:linear-gradient(180deg,#111214,#0a0b0c)!important;border-color:#ffffff0d!important;box-shadow:0 1px 0 #ffffff08 inset,0 20px 44px -28px #000}
+.card:hover{border-color:#ffffff1c!important}
+.box{background:linear-gradient(180deg,#121316,#0a0b0d)!important;border-color:#ffffff14!important}
+.ov{background:#000000c0}
+.mi{background:#101113!important}
+input[type=text],input[type=number],input[type=search],input:not([type]),select,textarea{background:#050506!important}
+.b2{background:#17181b!important}.b2:hover{background:#202226!important}
+/* barres de défilement noires */
+*{scrollbar-color:#1b1c20 #050506}
+::-webkit-scrollbar{width:11px;height:11px;background:#050506}::-webkit-scrollbar-track{background:#050506}::-webkit-scrollbar-corner{background:#050506}
+::-webkit-scrollbar-thumb{background:#1b1c20;border:3px solid #050506;border-radius:10px;background-clip:padding-box}::-webkit-scrollbar-thumb:hover{background:#2a2c31;background-clip:padding-box}
+/* moins de couleur : barres, interrupteurs, pastilles en gris/blanc */
+.bar{background:#ffffff0a}.bar i{background:linear-gradient(90deg,#8d9199,#e9eaed)!important;box-shadow:none}
+input[type=checkbox]:not(.nosw):checked{background:#e9eaed;border-color:#e9eaed}
+input[type=checkbox]:not(.nosw):checked::after{background:#0b0c0e}
+.sc::before{filter:none}
+.pk,.adm{background:#ffffff0f!important;color:#d8dadf!important;border:1px solid #ffffff14}
+.pw{background:#ffffff0a!important;color:#b5b9c2!important}
+.top h1::after{background:linear-gradient(90deg,#e9eaed,#ffffff00 140%)}
+.ok{color:#9be3bb}.warn{color:#d9c08a}
+.live>b.ok{color:#9be3bb}
+.sc::before{background:conic-gradient(from 0deg,#6f737c 0,#bfc2c9 calc(var(--p)*.55%),#fff calc(var(--p)*1%),#1c1d21 0)!important;filter:none!important}
+.pp,.ppm img,.dash img.av,.hero img{border-color:#ffffff30!important;box-shadow:none!important}
+
+/* ===================== v4 : thème « clair et arrondi » (bouton ☾/☀ dans la barre du haut pour revenir au sombre) ===================== */
+html.clair{--bg:#e9ebf0;--bg2:#f5f6f8;--s1:#ffffff;--s2:#f1f3f6;--s3:#e8ebf0;--line:#0000000f;--line2:#0000001c;--txt:#15171c;--mut:#6a7280;--ring:#15171c;--ac:#15171c;--ok:#1f9d5c;--warn:#b7791f;--bad:#d64045;color-scheme:light}
+html.clair,html.clair body{background:#e9ebf0!important;color:#15171c}
+html.clair #tb{background:#f5f6f8!important;border-bottom:1px solid #0000000d;color:#15171c}
+html.clair #tb button{color:#444}html.clair #tb button:hover{background:#0000000d}html.clair #tb .x:hover{background:#d64045;color:#fff}
+html.clair main{background:#e9ebf0!important}
+html.clair #nav{background:#f5f6f8!important;border-right:1px solid #0000000d}
+html.clair #nav a{color:#5b6372}html.clair #nav a:hover{background:#0000000a;color:#15171c}
+html.clair #nav a.on{background:#fff!important;color:#15171c;box-shadow:0 4px 14px -6px #0000002e,inset 0 0 0 1px #00000010}
+html.clair #nav a::before{background:#15171c}
+html.clair #nav h4,html.clair #nav .sec{color:#8d95a3}
+html.clair .ppm{border-bottom-color:#0000000d}html.clair .ppm b,html.clair #nav>a:first-child{color:#15171c}
+html.clair .mi{background:#e8ebf0!important;border-color:#0000000d!important}html.clair .mi svg{stroke:#4b5362!important}
+html.clair #nav a.on .mi{background:#15171c!important;border-color:#15171c!important}html.clair #nav a.on .mi svg{stroke:#fff!important}
+html.clair #nav a:not(.on):hover .mi{background:#dde1e8!important}html.clair #nav a:not(.on):hover .mi svg{stroke:#15171c!important}
+html.clair h1,html.clair .top h1,html.clair h2,html.clair h3{color:#15171c!important;-webkit-text-fill-color:#15171c;background:none!important}
+html.clair .top h1::after{background:linear-gradient(90deg,#15171c,#15171c00 140%)}
+html.clair .mut,html.clair small,html.clair .top small,html.clair .mut small{color:#6a7280!important}
+html.clair .card{background:#fff!important;border:1px solid #0000000a!important;border-radius:24px!important;padding:24px 26px;box-shadow:0 1px 2px #0000000a,0 18px 40px -26px #1b2236;color:#15171c}
+html.clair .card:hover{border-color:#00000018!important;box-shadow:0 2px 4px #0000000a,0 24px 50px -26px #1b2236}
+html.clair .card b,html.clair .card li,html.clair .card p,html.clair .card label,html.clair .card td,html.clair .card th{color:#15171c}
+html.clair .card .mut,html.clair .card small{color:#6a7280}
+html.clair button.b1,html.clair .b1{background:#15171c!important;color:#fff!important;box-shadow:0 8px 20px -10px #15171c99!important}
+html.clair .b1:hover{box-shadow:0 12px 26px -10px #15171caa!important}
+html.clair .b2{background:#eef0f4!important;color:#15171c!important;box-shadow:inset 0 0 0 1px #0000000d}
+html.clair .b2:hover{background:#e3e6ec!important}
+html.clair input[type=text],html.clair input[type=number],html.clair input[type=search],html.clair input:not([type]),html.clair select,html.clair textarea{background:#f4f5f8!important;border:1px solid #0000001a!important;color:#15171c!important}
+html.clair input:focus,html.clair select:focus,html.clair textarea:focus{border-color:#15171c!important;box-shadow:0 0 0 3px #15171c14}
+html.clair input[type=checkbox]:not(.nosw){background:#d5d9e0;border-color:#0000000f}
+html.clair input[type=checkbox]:not(.nosw)::after{background:#fff;box-shadow:0 2px 6px #0003}
+html.clair input[type=checkbox]:not(.nosw):checked{background:#15171c;border-color:#15171c}
+html.clair input[type=checkbox]:not(.nosw):checked::after{background:#fff}
+html.clair #page ul input[type=checkbox]:checked,html.clair #page [data-n]:checked{background:#15171c;border-color:#15171c}
+html.clair #page ul input[type=checkbox]:checked::after,html.clair #page [data-n]:checked::after{color:#fff}
+html.clair .bar{background:#0000000d}html.clair .bar i{background:linear-gradient(90deg,#4a5160,#15171c)!important}
+html.clair .sc::before{background:conic-gradient(from 0deg,#8e95a3 0,#4a5160 calc(var(--p)*.55%),#15171c calc(var(--p)*1%),#e3e6ec 0)!important}
+html.clair .sc{color:#15171c}
+html.clair .pk,html.clair .adm{background:#eef0f4!important;color:#15171c!important;border-color:#0000000d}
+html.clair .pw{background:#f5efe1!important;color:#8a5a12!important}
+html.clair .ok,html.clair .live>b.ok{color:#1f9d5c}html.clair .warn{color:#b7791f}html.clair .crit{color:#d64045}
+html.clair .al{background:#f6f7f9;border-color:#0000000d;color:#15171c}
+html.clair .ov{background:#e9ebf0b8}
+html.clair .box{background:#fff!important;color:#15171c;border:1px solid #00000012!important;border-radius:26px!important;box-shadow:0 40px 90px -30px #1b223666}
+html.clair .toast{background:#15171c!important;color:#fff;border-color:#15171c}
+html.clair .jeu,html.clair .tab{background:#f4f5f8;color:#15171c}html.clair .jeu:hover,html.clair .tab:hover{background:#eceff3}
+html.clair *{scrollbar-color:#c9cdd6 #e9ebf0}
+html.clair ::-webkit-scrollbar,html.clair ::-webkit-scrollbar-track,html.clair ::-webkit-scrollbar-corner{background:#e9ebf0}
+html.clair ::-webkit-scrollbar-thumb{background:#c4c9d3;border-color:#e9ebf0}html.clair ::-webkit-scrollbar-thumb:hover{background:#aab0bd;border-color:#e9ebf0}
+html.clair #majov{background:#e9ebf0f2;color:#15171c}html.clair #majov .sp{border-color:#d5d9e0;border-top-color:#15171c}
+html.clair #th{width:40px;font-size:15px}
+html.clair .gb,html.clair .gb *,html.clair .card .gb b,html.clair .card .gb small{color:#fff!important}
+html.clair .gb small{opacity:.85}
+html.clair .sc::before{background:conic-gradient(from 0deg,#15171c 0,#15171c calc(var(--p)*1%),#e3e6ec 0)!important}
+
+/* v5 : panel plus calme (moins gras, moins grand, moins de texte d'un coup) */
+body{font-weight:500;font-size:12px}
+b,strong,.card>b:first-child,.card>h3:first-child{font-weight:700}
+h1,.top h1{font-size:21px;font-weight:700;letter-spacing:-.02em}
+.top{margin-bottom:16px}.top h1::after{width:28px;height:3px;margin-top:8px}
+h2,.box h2{font-size:16px;font-weight:700}
+main{padding:20px 28px 48px}
+.card,html.clair .card{padding:16px 20px!important;margin-bottom:12px!important;border-radius:18px!important}
+.card>b:first-child,.card>h3:first-child{font-size:12.5px;margin-bottom:4px}
+.card p,.card li{font-size:11px;font-weight:500;line-height:1.5;margin:4px 0}
+.card .mut,.mut,small{font-weight:500}
+.card>p.mut{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:78ch}
+.card>p.mut:hover{-webkit-line-clamp:unset;display:block}
+.card ul{padding-left:16px}
+.g2,.g2b{gap:12px}
+#nav{width:216px;padding:10px 8px}
+#nav a{font-size:11.5px;font-weight:600;padding:7px 10px;border-radius:10px}
+#nav h4,#nav .sec{font-weight:700;margin:14px 10px 4px}
+.mi{width:24px;height:24px;border-radius:8px}.mi svg{width:13px;height:13px}
+button.b1,button.b2,.b1,.b2{font-weight:600;font-size:11.5px;padding:8px 14px;border-radius:10px}
+.b1,html.clair button.b1{box-shadow:none!important}.b1:hover,html.clair .b1:hover{box-shadow:0 6px 16px -8px #0006!important}
+input[type=checkbox]:not(.nosw){width:34px;height:20px;vertical-align:-5px}
+input[type=checkbox]:not(.nosw)::after{width:14px;height:14px}
+input[type=checkbox]:not(.nosw):checked::after{transform:translateX(14px)}
+.pill,.pk,.pw,.adm{font-weight:600;font-size:10px;padding:3px 10px}
+.sc{width:96px;height:96px;font-size:24px;font-weight:700}
+.box{padding:22px 24px;border-radius:20px!important;font-weight:500}
+.card,html.clair .card{box-shadow:0 1px 2px #00000008,0 10px 26px -22px #000}
+html.clair .card{box-shadow:0 1px 2px #0000000a,0 10px 26px -22px #1b2236}
+.gb{min-height:0}
+.card.rep:not(.ouvert){max-height:170px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 55%,#0000);mask-image:linear-gradient(#000 55%,#0000);margin-bottom:0!important}
+.card.rep:not(.ouvert)::before,.card.rep:not(.ouvert)::after{display:none!important}

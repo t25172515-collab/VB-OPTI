@@ -122,3 +122,40 @@ html.v2 #page .top{margin-bottom:12px}
 .jc{justify-content:flex-end;gap:16px}.lk{color:#a99bff;cursor:pointer}.lk:hover{text-decoration:underline}
 .jc .jb .b1,.jc .jb .b2{padding:9px 13px!important;font-size:12px!important}.jc .jb{flex-wrap:nowrap}
 .jc .jb button{white-space:nowrap!important}
+/* OPTI JEUX façon maquette */
+.ojbar{display:flex;align-items:center;justify-content:space-between;margin:0 0 26px;gap:12px}
+.ojs{display:flex;justify-content:space-between;gap:30px;min-width:min(300px,50%);padding:9px 16px;border-radius:99px;background:#0f0f13;border:1px solid #1d1d25;color:#6d6d78;font-size:12px;cursor:pointer;margin-left:auto;margin-right:auto;transition:border-color .2s}
+.ojs:hover{border-color:#34344a}.ojs kbd{font:inherit;color:#55555f}
+.ojst{display:flex;align-items:center;gap:7px;font-size:12px;color:#8b8b96}.ojst i{width:7px;height:7px;border-radius:50%;background:#55555f}.ojst.live{color:#d0d0da}.ojst.live i{background:#6ee7a0;box-shadow:0 0 8px #6ee7a0}.ojst:not(.live):not(.off) i{background:#8c7dff}
+.ojhd h1{font:400 clamp(34px,5vw,48px) 'Archivo Black',Inter,sans-serif;letter-spacing:-.01em;margin:0 0 8px;line-height:1.05}
+.ojhd p{margin:0 0 34px;color:#7b7b86;font-weight:700;font-size:14px}
+.ojc{margin-bottom:36px}.ojl{display:flex;justify-content:space-between;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#6d6d78;margin-bottom:6px}.ojl b{letter-spacing:0;text-transform:none;color:#a99bff;font-weight:600}
+.ojc .lane{border-bottom:1px solid #15151b}.lane.ghost span{color:#3d3d47}.lane.ghost .bar2{opacity:.5}
+.ojg2{display:grid;grid-template-columns:1.1fr 1fr;gap:14px;margin-bottom:14px}@media(max-width:760px){.ojg2{grid-template-columns:1fr}}
+.ojg2 .card{margin:0}
+#gbar{position:sticky;top:-34px;z-index:20;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;margin:-34px -56px 22px;padding:20px 56px 14px;background:linear-gradient(#07070a 60%,transparent)}
+#gbar .ojs{grid-column:2;margin:0}#gbar .ojst{grid-column:3;justify-self:end;cursor:pointer}
+@media(max-width:900px){#gbar{margin:-24px -18px 18px;padding:16px 18px 10px;grid-template-columns:1fr auto}#gbar .gsp{display:none}#gbar .ojs{grid-column:1;min-width:0}#gbar .ojst{grid-column:2}}
+html.v2 #page>#gbar{max-width:none!important;margin:-34px -56px 22px!important}
+@media(max-width:900px){html.v2 #page>#gbar{margin:-24px -18px 18px!important}}
+html.v2 #page .top h1{font-size:clamp(34px,5vw,48px)!important;line-height:1.05;margin:0 0 6px}
+html.v2 #page .top h1+*{display:none}
+html.v2 #page .top{margin-bottom:26px}
+html.v2 #page .top h1::after{display:none!important}
+#page li.dl{list-style:none;display:flex;align-items:baseline;gap:10px;padding:7px 0;border-bottom:1px solid #15151b}#page ul:has(li.dl){padding:0}#page li.dl::marker{content:''}
+.dot{flex:none;width:9px;height:9px;border-radius:50%;border:1.5px solid #4a4a58;transform:translateY(1px)}.dot.ok{background:#8c7dff;border-color:#8c7dff;box-shadow:0 0 10px #8c7dff88}
+/* Polish des pages de « Plus » */
+#page .sub{margin:-18px 0 26px;color:#7b7b86;font-weight:600;font-size:14px}
+html.v2 #page .card{border-radius:20px;padding:22px 24px;background:linear-gradient(180deg,#0f0f14,#0b0b0f);border:1px solid #1a1a22;box-shadow:0 14px 40px -24px #000}
+html.v2 #page .card p.mut,html.v2 #page .card .mut{font-size:13px;line-height:1.55}
+html.v2 #page .card h2,html.v2 #page .card h3{font-size:15px}
+html.v2 #page select{background:#0b0b0f;border:1px solid #23232c;border-radius:99px;padding:8px 14px;color:#e6e6ee;font-size:13px}
+html.v2 #page button:not(.b1):not(.x){border-radius:99px}
+html.v2 #page .gj{grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:18px}
+html.v2 #page .dg{gap:14px}
+html.v2 #page table{border-collapse:collapse;width:100%}html.v2 #page td,html.v2 #page th{border-bottom:1px solid #15151b;padding:10px 6px}
+html.v2 #page input[type=text],html.v2 #page input:not([type]){background:#0b0b0f;border:1px solid #23232c;border-radius:12px;padding:9px 12px;color:#fff}
+html.v2 #page .card:hover{border-color:#262632}
+html.v2 #page>.sub{max-width:1080px;margin:-18px auto 26px}
+html.v2 #page .gj{margin-top:18px}
+#page>.sub{display:none!important}

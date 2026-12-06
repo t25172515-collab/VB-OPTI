@@ -28,14 +28,12 @@ module.exports = ({ store, API, R, ps }) => {
     async maxAppliquer() {
       if (!API.proOk()) return { ok: false, t: 'Cette page demande l\'accès PRO +.' };
       const out = [], A = (t, ok, d) => out.push({ t, ok, d: d || '' });
-      try { const r = await API.optimiser(); A('Réglages Windows (plan Ultime, mode jeu, priorité, minuteur, effets réduits)', !(r.echecs && r.echecs.length), r.n + ' réglage(s) changé(s)' + (r.echecs && r.echecs.length ? ' — échec : ' + r.echecs.join(', ') : '')); } catch (e) { A('Réglages Windows', false, String(e.message || e)); }
+      try { const r = await API.optimiser(); A('Réglages Windows (plan Ultime, mode jeu, priorité, effets réduits)', !(r.echecs && r.echecs.length), r.n + ' réglage(s) changé(s)' + (r.echecs && r.echecs.length ? ' — échec : ' + r.echecs.join(', ') : '')); } catch (e) { A('Réglages Windows', false, String(e.message || e)); }
       try { const ok = await R.appliquer('souris', 'pose', 'manuel'); A('Souris précise (accélération coupée)', !!ok, ok ? 'appliqué' : 'refusé par Windows'); } catch (e) { A('Souris précise', false, String(e.message || e)); }
       const g = []; for (const x of graphChoix()) { const r = await API.grAppliquer({ jeu: x.nom, preset: x.preset }); g.push(x.nom); A('Graphismes ' + x.nom + ' (' + (x.preset === 'lat' ? 'latence minimale' : 'FPS max') + ')', !!r.ok, r.ok ? (r.n || 0) + ' réglage(s)' : r.t); }
       try { API.fpsSet({ actif: true, suivi: true, lat: true, freeze: true, conc: true }); A('FPS Boost + Sans délai + détection des micro-freezes + mode concentration', true, 'actifs dès le prochain jeu'); } catch (e) { A('FPS Boost', false, String(e.message || e)); }
-      let net = false; try { net = await API.carteLatence(true); A('Carte réseau en faible latence', true, net ? 'appliqué (la connexion a coupé 2-3 s)' : 'déjà optimale ou non modifiable'); } catch (e) { A('Carte réseau', false, String(e.message || e)); }
-      try { await API.qosJeux(true); A('Trafic des jeux prioritaire (QoS)', true, 'actif jusqu\'au redémarrage du PC'); } catch (e) { A('QoS', false, String(e.message || e)); }
+      let net = false; // carte réseau (modération d'interruptions, LSO) et QoS DSCP : retirés du « maximum » (gain non prouvé) ; la carte réseau reste réglable à la main sur la page Réseau
       try { await dxFenetre(true); A('Affichage direct des jeux en fenêtré (Windows 11)', true, 'appliqué'); } catch (e) { A('Affichage direct en fenêtré', false, String(e.message || e)); }
-      try { await ps('ipconfig /flushdns | Out-Null'); A('Cache DNS vidé (premières connexions plus rapides)', true, ''); } catch {}
       store.set('maxPerf', { date: Date.now(), graph: g, net });
       return { ok: true, out, redem: true };
     },

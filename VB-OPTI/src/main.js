@@ -84,16 +84,29 @@ async function fpsTick() {
   if (samBusy) return; samBusy = true;
   try {
     const c = ovCfg(), f = API.fpsGet(), ovOn = c.actif && c.champs.fps && API.proOk(), jeu = await jeuEnCours();
-    if (!jeu || !(f.suivi || ovOn)) { pmStop(); nvStop(); return; }
+    if (bench && jeu && jeu.nom !== bench.jeu) benchFin('jeu fermé ou changé');
+    if (!jeu || !(f.suivi || ovOn || bench)) { if (bench && !jeu) benchFin('jeu fermé'); pmStop(); nvStop(); return; }
     if (sam.jeu !== jeu.nom) sam = { jeu: jeu.nom, v: [], lo: [], t: Date.now() };
     await nvEnsure(jeu.proc); const L = nv && nv.live;
     if (L) { pmStop(); sam.v.push(L.fps); if (L.low > 0) sam.lo.push(L.low); sam.src = 'natif'; }
     else if (Date.now() - nvAt > 10000 && pmExe()) { pmStart(jeu.proc, jeu.procs); if (Date.now() - pmAt < 2500 && pmFps) { sam.v.push(pmFps); sam.src = 'PresentMon'; } }
     if (sam.v.length > 20000) sam.v.splice(0, 5000);
+    if (bench) { const fp = L ? L.fps : (Date.now() - pmAt < 2500 ? pmFps : null); if (fp > 0) { bench.v.push(fp); if (L && L.low > 0) bench.lo.push(L.low); bench.src = L ? 'natif' : 'PresentMon'; }
+      if (Date.now() - bench.tm > 3000) { bench.tm = Date.now(); try { const [l, m] = await Promise.all([si.currentLoad(), si.mem()]); bench.cpu.push(l.currentLoad); bench.ram.push(m.active / m.total * 100); } catch {} const pg = await pingTcp(ovCfg().hote); if (pg != null) bench.ping.push(pg); }
+      if (Date.now() - bench.t0 >= bench.dur) benchFin(null); }
   } catch (e) { journal.ecrire('Mesure FPS : ' + e); } finally { samBusy = false; }
 }
-API.fpsEchant = () => { const v = sam.v.filter(x => x > 0); if (v.length < 20) return null; const s = [...v].sort((x, y) => x - y); return { fps: Math.round(v.reduce((x, y) => x + y, 0) / v.length * 10) / 10, low: Math.round(s[Math.floor(s.length * 0.01)]), pics: 0, n: v.length, src: sam.src || '?' }; };
-API.fpsEchantRaz = () => { sam = { jeu: null, v: [], lo: [] }; };
+// ---- Test protocolé (page Preuve) : une « passe » de durée fixe, mêmes mesures à chaque fois
+let bench = null;
+const moy = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0, mediane = a => { if (!a.length) return 0; const t = [...a].sort((x, y) => x - y); return t[Math.floor(t.length / 2)]; };
+function benchFin(raison) {
+  const b = bench; bench = null; if (!b) return;
+  const sv = b.v.slice().sort((x, y) => x - y), ok = b.v.length >= 30 && !raison;
+  const r = { id: b.id, jeu: b.jeu, mode: b.mode, date: b.t0, dur: Math.round((Date.now() - b.t0) / 1000), ok, raison: raison || (ok ? '' : 'pas assez d\'images mesurées'), src: b.src || '?', n: b.v.length,
+    fps: Math.round(moy(b.v) * 10) / 10, low: b.lo.length ? Math.round(mediane(b.lo)) : (sv.length ? Math.round(sv[Math.floor(sv.length * 0.01)]) : 0), cpu: Math.round(moy(b.cpu) * 10) / 10, ram: Math.round(moy(b.ram) * 10) / 10,
+    ping: b.ping.length ? Math.round(moy(b.ping)) : null, jitter: b.ping.length > 2 ? Math.round(moy(b.ping.slice(1).map((x, i) => Math.abs(x - b.ping[i]))) * 10) / 10 : null };
+  const l = store.get('bench') || []; l.push(r); store.set('bench', l.slice(-80)); journal.ecrire('Test protocolé : ' + r.jeu + ' ' + r.mode + ' → ' + (r.ok ? r.fps + ' FPS, low ' + r.low : 'invalide (' + r.raison + ')'));
+}
 async function ovTick() {
   if (ovBusy) return; ovBusy = true;
   try {
@@ -113,7 +126,7 @@ async function ovTick() {
 }
 let dem = { t: 0, n: null }; // nombre de programmes au démarrage : mesuré en arrière-plan (ne ralentit pas le tableau de bord)
 const demCount = () => { if (Date.now() - dem.t > 120000 && API.demarrageListe) { dem.t = Date.now(); API.demarrageListe().then(l => { dem.n = (l || []).filter(x => x.on).length; }).catch(() => {}); } return dem.n; };
-const CIBLE = { power: 'ultime', gamemode: 'on', dvr: 'off', visual: 'perf', ptherm: 'off', prio: 'jeu', timer: 'on' };
+const CIBLE = { power: 'ultime', gamemode: 'on', dvr: 'off', visual: 'perf', ptherm: 'off', prio: 'jeu' }; // minuteur retiré : effet à prouver (Windows 11 l'applique par processus)
 let winMin = false, icoCache = null, tray, quitting = false, win, gpuCache = { t: 0, v: null }, enJeu = false, liveCache = { t: 0, v: null };
 
 let specsCache = null;
@@ -261,7 +274,6 @@ const API = {
       { l: 'Souris précise (sans accélération)', ok: e.souris === 'pose', w: 10, k: 'souris', v: 'pose' },
       { l: 'Windows ne bride plus tes jeux (économie d\'énergie)', ok: e.ptherm === 'off', w: 5, k: 'ptherm', v: 'off' },
       { l: 'Jeu au premier plan prioritaire', ok: e.prio === 'jeu', w: 5, k: 'prio', v: 'jeu' },
-      { l: 'Minuteur système précis (moins de saccades)', ok: e.timer === 'on', w: 5, k: 'timer', v: 'on' },
       { l: 'Réseau plus réactif', ok: e.nagle === 'pose', w: 5, k: 'nagle', v: 'pose' }];
     const dn = demCount(); if (dn !== null) C.push({ l: dn <= 10 ? 'Démarrage rapide (' + dn + ' programmes)' : dn + ' programmes au démarrage (trop)', ok: dn <= 10, w: 10, page: 'demarrage' });
     const dc = disques.find(d => /^c/i.test(d.mount)) || disques[0]; if (dc) { const lib = Math.round(100 - dc.use); C.push({ l: 'Place sur le disque : ' + lib + ' % libre', ok: lib >= 15, w: 10, page: 'disque' }); }
@@ -278,11 +290,12 @@ const API = {
   },
   appliquer: ({ k, v }) => R.appliquer(k, v, 'manuel'),
   async reappliquer(l) { let ok = true; for (const x of l) if (!await R.appliquer(x.k, x.v, 'reapply')) ok = false; return ok; },
-  async plan() { adapte(); const e = await R.etat(); return Object.entries(CIBLE).filter(([k, v]) => e[k] !== v).map(([k, v]) => ({ k, de: e[k], a: v })); },
+  async plan() { const M = adapte(); const e = await R.etat(); let surBatterie = false; try { if (M && M.portable) { const b = await si.battery(); surBatterie = !!(b && b.hasBattery && !b.isCharging && !b.acConnected); } } catch {}
+    return Object.entries(CIBLE).filter(([k, v]) => e[k] !== v && !(k === 'power' && surBatterie)).map(([k, v]) => ({ k, de: e[k], a: v })); }, // portable sur batterie : on ne touche pas au plan d'alimentation
   async optimiser() {
-    const p = await API.plan(); let pr = !!store.get('pr');
+    const p = await API.plan(); let pr = Date.now() - (Number(store.get('prT')) || 0) < 7 * 864e5; // un point de restauration au plus tous les 7 jours (Windows en limite déjà un par jour)
     if (simu.actif()) { p.forEach(x => simu.note(`${x.k} : ${x.de} → ${x.a}`)); return { n: p.length, pr: true, simu: true }; }
-    if (!pr) { const r = await ps("Checkpoint-Computer -Description 'VB OPTI' -RestorePointType MODIFY_SETTINGS -EA Stop"); pr = r.ok; if (pr) store.set('pr', true); }
+    if (!pr) { const r = await ps("Checkpoint-Computer -Description 'VB OPTI' -RestorePointType MODIFY_SETTINGS -EA Stop"); pr = r.ok; if (pr) { store.set('pr', true); store.set('prT', Date.now()); } }
     const echecs = [];
     for (const x of p) if (!await R.appliquer(x.k, x.a, '1clic')) echecs.push(x.k);
     return { n: p.length - echecs.length, pr, echecs };
@@ -441,6 +454,23 @@ Object.assign(API, require('./modules/extras')({ ps, si, store, R, GAMES, API, s
 Object.assign(API, require('./modules/outils')({ ps, store, API }));
 Object.assign(API, require('./modules/carte')({ ps, store, API, GAMES }));
 Object.assign(API, require('./modules/maxperf')({ store, API, R, ps }));
+// ---- API de mesure (déclarée après la création de API)
+API.benchDebut = async ({ minutes } = {}) => {
+  if (bench) return { ok: false, t: 'Une passe est déjà en cours.' };
+  const jeu = await jeuEnCours(); if (!jeu) return { ok: false, t: 'Lance d\'abord ton jeu, mets-toi dans la scène de test, puis démarre la passe.' };
+  const f = API.fpsGet(), mode = f.gouv !== false ? 'avec' : 'sans', dur = Math.max(2, Math.min(15, Math.round(Number(minutes) || 5))) * 60000;
+  bench = { id: Date.now(), jeu: jeu.nom, mode, t0: Date.now(), dur, v: [], lo: [], cpu: [], ram: [], ping: [], tm: 0 };
+  return { ok: true, mode, jeu: jeu.nom, dur };
+};
+API.benchEtat = () => bench ? { actif: true, jeu: bench.jeu, mode: bench.mode, reste: Math.max(0, Math.round((bench.dur - (Date.now() - bench.t0)) / 1000)), n: bench.v.length, fps: bench.v.length ? Math.round(bench.v[bench.v.length - 1]) : null } : { actif: false };
+API.benchStop = () => { benchFin('arrêtée'); return true; };
+API.benchListe = () => store.get('bench') || [];
+API.benchRaz = () => { store.set('bench', []); return true; };
+API.bootTemps = async () => { // temps de démarrage mesuré par Windows (journal Diagnostics-Performance, événement 100)
+  try { const r = await ps("Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Diagnostics-Performance/Operational';Id=100} -MaxEvents 6 -EA Stop|ForEach-Object{$x=[xml]$_.ToXml();$b=($x.Event.EventData.Data|Where-Object Name -eq 'BootTime').'#text';\"$($_.TimeCreated.ToString('o'))|$b\"}"); return (r.out || '').split('\n').map(l => l.trim().split('|')).filter(x => x.length === 2 && Number(x[1]) > 0).map(x => ({ d: x[0], s: Math.round(Number(x[1]) / 100) / 10 })); } catch { return []; }
+};
+API.fpsEchant = () => { const v = sam.v.filter(x => x > 0); if (v.length < 20) return null; const s = [...v].sort((x, y) => x - y); return { fps: Math.round(v.reduce((x, y) => x + y, 0) / v.length * 10) / 10, low: Math.round(s[Math.floor(s.length * 0.01)]), pics: 0, n: v.length, src: sam.src || '?' }; };
+API.fpsEchantRaz = () => { sam = { jeu: null, v: [], lo: [] }; };
 setTimeout(() => { try { API.live(); } catch {} }, 2500); // préchauffe la mesure de la carte graphique : le tableau de bord n'affiche plus « n/d » au premier affichage
 Object.assign(API, require('./modules/acces')({ store, journal, getWin: () => win, API }));
 Object.assign(API, require('./modules/admin')({ store, journal, API }));

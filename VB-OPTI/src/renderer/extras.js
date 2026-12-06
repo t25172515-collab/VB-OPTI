@@ -173,7 +173,7 @@ P.packs = () => $('#page').innerHTML = head('OPTIMISATION', 'Packs graphiques', 
 const NET = [['temp', 'Fichiers temporaires'], ['navigateurs', 'Cache navigateurs (Chrome, Edge) — ferme-les avant'], ['winupdate', 'Cache Windows Update'], ['shaders', 'Cache shaders GPU (AMD/NVIDIA) — se reconstruit au prochain lancement des jeux, premières minutes un peu moins fluides'], ['dumps', 'Rapports de plantage Windows'], ['corbeille', 'Corbeille']];
 const temp0 = async () => {
   $('#page').innerHTML = head('NETTOYAGE', 'Fichiers temporaires', 'Coche ce que tu veux nettoyer. Jamais tes documents.') +
-    `<div class="card">${NET.map(([k, t]) => `<label class="ck"><span><input type="checkbox" data-n="${k}" checked> ${t}</span><span class="mut" id="n_${k}">…</span></label>`).join('')}<button class="b1" id="cl">Nettoyer</button></div>`;
+    `<div class="card">${NET.map(([k, t]) => `<label class="ck"><span><input type="checkbox" data-n="${k}" ${k === 'shaders' ? '' : 'checked'}> ${t}</span><span class="mut" id="n_${k}">…</span></label>`).join('')}<button class="b1" id="cl">Nettoyer</button></div>`;
   (async () => { for (const [k] of NET) { const t = await api('scan', k), e = $('#n_' + k); if (!e) return; e.textContent = t > 1e9 ? (t / 1e9).toFixed(1) + ' Go' : mo(t); } })();
   $('#cl').onclick = async () => { const ks = [...document.querySelectorAll('#page [data-n]:checked')].map(e => e.dataset.n);
     if (ks.length && await modal('Nettoyage', '<p>Les éléments cochés seront supprimés définitivement.</p>')) { for (const k of ks) await api('vider', k); P.temp(); } };
@@ -255,7 +255,6 @@ P.fps = async () => {
   <li><b>Plus aucune économie d'énergie qui coupe</b> : Wi-Fi, lien carte graphique/SSD (PCIe) et USB restent à fond, boost du processeur agressif (moins de micro-coupures et de pics de ping).</li>
   <li><b>Carte graphique puissante forcée pour ton jeu</b> (utile si ton PC a deux cartes graphiques).</li>
   <li><b>Game DVR coupé</b> et <b>Mode Jeu activé</b> (petit effet).</li>
-  <li><b>Cache DNS vidé</b> (effet mineur).</li>
   <li><b>VB OPTI passe en priorité basse</b> pour ne pas te gêner.</li></ul>
   <div class="al">VB OPTI doit rester ouvert (tu peux le réduire dans la zone de notification). La détection prend jusqu'à 5 secondes. Le ping vers le serveur ne peut pas être à zéro : VB OPTI supprime les retards de ton PC, pas ceux d'Internet. Pour le meilleur ping, utilise un câble réseau. Tout est remis à la fermeture du jeu (même après un plantage, au prochain lancement).</details></div></div>`);
   $('#lt').onchange = e => api('fpsSet', { lat: e.target.checked });

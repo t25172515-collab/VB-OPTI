@@ -29,7 +29,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   setInterval(() => { const n = Date.now(), d = n - last; last = n; if (FL().freeze && !stallProc && d > 700) { freezes.push({ t: n, ms: d }); if (freezes.length > 100) freezes.shift(); } }, 200);
 
   // --- Mode sans délai : uniquement pendant qu'un jeu tourne, tout est remis ensuite
-  const CIBLE_LAT = { dvr: 'off', gamemode: 'on', cpumin: 'max' }, SVC = ['wuauserv', 'DoSvc', 'BITS', 'WSearch', 'DiagTrack', 'UsoSvc', 'WerSvc', 'MapsBroker']; // SysMain retiré : le couper ralentit le chargement des jeux
+  const CIBLE_LAT = { dvr: 'off', gamemode: 'on', cpumin: 'max' }, SVC = ['DoSvc', 'WSearch', 'DiagTrack', 'WerSvc', 'MapsBroker']; // Windows Update (wuauserv, UsoSvc, BITS) n'est jamais arrêté, même temporairement ; // SysMain retiré : le couper ralentit le chargement des jeux
 
   // Réglages du système pour les jeux (priorité du jeu pour Windows, réseau non bridé, Wi-Fi sans économie d'énergie). Valeurs d'origine sauvegardées puis remises.
   const SP = 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile', GT = SP + '\\Tasks\\Games';
@@ -126,7 +126,6 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     for (const [k, v] of Object.entries(CIBLE_LAT)) { const a = await R.lire(k); if (a !== v) { s.lat.avant[k] = a; sauvSession(s); await R.appliquer(k, v, 'latence'); } }
     if (s.power === null) { const a = await R.lire('power'); const cib = (MC.v && MC.v.portable) ? 'perf' : 'ultime'; if (a !== 'ultime' && a !== cib) { s.power = a; sauvSession(s); await R.appliquer('power', cib, 'latence'); } }
     await sysStart(s);
-    await ps('ipconfig /flushdns');
     for (const n of SVC) { const r = await ps(`(Get-Service -Name '${n}' -EA SilentlyContinue).Status`); if (r.out === 'Running') { s.lat.svc.push(n); sauvSession(s); await ps(`Stop-Service -Name '${n}' -Force -EA SilentlyContinue`); } }
     try { // tâches de maintenance Windows déjà en cours (diagnostic, défragmentation, nettoyage) : arrêtées, elles repartent seules plus tard
       const r = await ps(`$n=0;foreach($t in 'Microsoft Compatibility Appraiser','ProgramDataUpdater','ScheduledDefrag','StartComponentCleanup','Consolidator'){$x=Get-ScheduledTask -TaskName $t -EA SilentlyContinue|Where-Object State -eq 'Running';if($x){$x|Stop-ScheduledTask -EA SilentlyContinue;$n++}};$n`);
@@ -198,7 +197,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       if (cur && (tickJeu = !tickJeu)) return; // en jeu : une vérification toutes les 10 s au lieu de 5 s
       const names = await tl(), g = GAMES.find(x => names.some(n => GAMES.match(x, n)));
       if (g && cur && (c.suivi || c.actif || c.lat || c.alerte)) { try { const [l, m] = await Promise.all([si.currentLoad(), si.mem()]); (cur.sm = cur.sm || []).push({ cpu: Math.round(l.currentLoad), ram: Math.round(m.active / m.total * 100) }); if (cur.sm.length > 2000) cur.sm.shift(); } catch {} }
-      if (g && cur && (c.actif || c.lat) && Date.now() - (cur.sb || 0) > 30000) { cur.sb = Date.now(); await memoire(false); }
+      if (g && cur && (c.actif || c.lat) && FL().purgeMem === true && Date.now() - (cur.sb || 0) > 30000) { cur.sb = Date.now(); await memoire(false); } // désactivé par défaut : vider le cache mémoire de Windows provoque des saccades (mythe)
       if (g && cur && c.suivi && Date.now() - (cur.cp || 0) > 60000) { cur.cp = Date.now(); store.set('partieCours', { jeu: cur.jeu, debut: cur.debut, fin: cur.cp }); } // point de sauvegarde : une partie n'est pas perdue si VB OPTI est fermé pendant le jeu
       if (g && !cur && (c.actif || c.suivi || c.lat || c.conc || c.alerte)) {
         cur = { jeu: g.nom, debut: Date.now(), fermes: [], power: null }; API.enJeu(true); if (c.suivi) { try { const m = await core.fps(g.proc); if (m && cur) cur.mesure = m; } catch {} } // mesure des FPS (lecture seule)
@@ -207,10 +206,10 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
         if (c.actif) notify('FPS boost activé', g.nom + ' détecté.');
         if (c.actif) {
           const pf = c.profils[g.nom] || {};
-          await API.priorite(g.nom); try { const n = await core.eco(g.proc); if (n) journal.ecrire('Jeu sans mise en économie Windows (EcoQoS) : ' + n + ' processus'); const q = await core.jeuPrio(g.proc); if (q) journal.ecrire('Jeu en priorité disque haute : ' + q + ' processus'); } catch {}
+          if (FL().touchJeu === true) await API.priorite(g.nom); if (FL().touchJeu === true) try { const n = await core.eco(g.proc); if (n) journal.ecrire('Jeu sans mise en économie Windows (EcoQoS) : ' + n + ' processus'); const q = await core.jeuPrio(g.proc); if (q) journal.ecrire('Jeu en priorité disque haute : ' + q + ' processus'); } catch {}
           await gouvStart(g);
           if (!c.lat) await sysStart(cur);
-          cur.fond = await fondStart(); cur.timer = await timerStart(); cur.discret = true; await discret(true); // le boost FPS profite aussi des réglages système (priorité du jeu pour Windows)
+          cur.fond = await fondStart(); cur.timer = FL().timer === true ? await timerStart() : null; cur.discret = true; await discret(true); // le boost FPS profite aussi des réglages système (priorité du jeu pour Windows)
           if (pf.power) { cur.power = await R.lire('power'); sauvSession(cur); await R.appliquer('power', pf.power, 'profil'); }
           if (pf.fermer !== false) for (const n of c.ferme) {
             let path = await core.kill(n);
@@ -218,7 +217,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
              if (/\.exe$/i.test(path)) cur.fermes.push(path);
           }
         }
-        if (c.lat) { await new Promise(r => setTimeout(r, 45000)); /* on attend la fin du chargement du jeu avant les réglages : pas de saccade au lancement */ if (!cur) return; if (!cur.fond) cur.fond = await fondStart(); if (!cur.timer) { cur.timer = await timerStart(); } if (!cur.discret) { cur.discret = true; await discret(true); } if (!cur.gouv) await gouvStart(g); await latenceStart(cur); notify('Mode sans délai', g.nom + ' : ' + ((cur.sys && cur.sys.ok) || 0) + ' réglage(s) système + réseau optimisés.'); }
+        if (c.lat) { await new Promise(r => setTimeout(r, 45000)); /* on attend la fin du chargement du jeu avant les réglages : pas de saccade au lancement */ if (!cur) return; if (!cur.fond) cur.fond = await fondStart(); if (!cur.timer && FL().timer === true) { cur.timer = await timerStart(); } if (!cur.discret) { cur.discret = true; await discret(true); } if (!cur.gouv) await gouvStart(g); await latenceStart(cur); notify('Mode sans délai', g.nom + ' : ' + ((cur.sys && cur.sys.ok) || 0) + ' réglage(s) système + réseau optimisés.'); }
         if (!c.actif && !c.lat && FL().gouv !== false) await gouvStart(g); // OPTI JEUX marche aussi seul, sans FPS boost
         if (c.conc) { cur.conc = await API.concStart(); }
       } else if (g && cur && c.alerte && Date.now() - (cur.tt || 0) > 15000) { // alerte surchauffe : une mesure toutes les 15 s, seulement pendant un jeu
@@ -451,7 +450,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     fpsGet: () => ({ ...FL(), apps: APPS, jeux: GAMES.map(g => g.nom) }),
     fpsSet(p) {
       const c = { ...FL() };
-      for (const k of ['actif', 'suivi', 'freeze', 'lat', 'conc', 'alerte', 'stream', 'gouv', 'strict']) if (typeof p[k] === 'boolean') c[k] = p[k];
+      for (const k of ['actif', 'suivi', 'freeze', 'lat', 'conc', 'alerte', 'stream', 'gouv', 'strict', 'timer', 'touchJeu', 'purgeMem']) if (typeof p[k] === 'boolean') c[k] = p[k];
       if (Array.isArray(p.garde)) c.garde = p.garde.map(x => String(x).replace(/\.exe$/i, '').trim()).filter(x => /^[\w.-]{1,40}$/.test(x)).slice(0, 30);
       if (p.strictJeu && typeof p.strictJeu === 'object') { const o = {}; for (const g of GAMES) if (typeof p.strictJeu[g.nom] === 'boolean') o[g.nom] = p.strictJeu[g.nom]; c.strictJeu = o; } // mode strict réglé jeu par jeu
       if (Number.isFinite(p.seuil)) c.seuil = Math.max(60, Math.min(100, Math.round(p.seuil)));

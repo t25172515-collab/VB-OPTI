@@ -112,6 +112,7 @@ P.dash = async () => {
 // ---- Preuve : FPS mesurés pendant tes parties, avec / sans OPTI JEUX
 P.preuve = async () => {
   const tout = (await api('parties').catch(() => [])).slice().reverse(), pa = tout.slice(0, 12), g = await api('gouvEtat').catch(() => null);
+  const [BL, BT, BE] = await Promise.all([api('benchListe').catch(() => []), api('bootTemps').catch(() => []), api('benchEtat').catch(() => ({ actif: false }))]);
   const dur = x => { const m = Math.max(1, Math.round((x.fin - x.debut) / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') : m + ' min'; };
   const moy = (a, k) => a.length ? a.reduce((t, x) => t + (x[k] || 0), 0) / a.length : 0;
   // on compare sur le même jeu : le jeu qui a des parties mesurées avec ET sans OPTI JEUX (le plus joué)
@@ -125,10 +126,38 @@ P.preuve = async () => {
     bloc = `<div class="pv"><div class="av"><small>PARTIES SUIVIES</small><div class="bg">${pa.length}</div><div class="rw"><div>AVEC OPTI JEUX<b>${avec.length}</b></div><div>SANS<b>${pa.length - avec.length}</b></div></div></div>
     <div class="ap"><small>OPTI JEUX A CALMÉ</small><div class="bg">${tot}</div><div class="rw"><div>PARTIES MESURÉES<b>${mes.length}</b></div></div></div></div>
     <p class="mut" style="margin:-6px 4px 18px">Aucune partie n\'a encore de FPS mesurés : joue une partie (au moins 2 min) avec « Mesurer mes FPS » activé dans OPTI JEUX. Pour le avant/après : joue une partie avec OPTI JEUX activé et une autre sans (désactive-le dans la page OPTI JEUX), avec le suivi des parties activé. Les FPS sont mesurés par VB OPTI pendant la partie.</p>`; }
-  $('#page').innerHTML = head('Preuve', 'Preuve', 'Ce que VB OPTI a vraiment fait pendant tes parties.') + bloc + `
+  // ---- Test protocolé : même durée, mêmes mesures, plusieurs passes, résultat honnête
+  const okB = (Array.isArray(BL) ? BL : []).filter(x => x.ok), sd = (a, m) => a.length > 1 ? Math.sqrt(a.reduce((t, x) => t + (x - m) ** 2, 0) / (a.length - 1)) : 0;
+  const cmp = (A, S, k, u, hautMieux) => { const a = A.map(x => x[k]), s2 = S.map(x => x[k]), ma = moy(A, k), ms = moy(S, k), d = ma - ms, se = Math.sqrt(sd(a, ma) ** 2 / a.length + sd(s2, ms) ** 2 / s2.length);
+    const bon = hautMieux ? d > 0 : d < 0, vrai = Math.abs(d) > 2 * se && Math.abs(d) >= 1; return { k, ma, ms, d, vrai, bon, u }; };
+  const jb = [...new Set(okB.map(x => x.jeu))].map(n => ({ n, A: okB.filter(x => x.jeu === n && x.mode === 'avec'), S: okB.filter(x => x.jeu === n && x.mode === 'sans') })).filter(x => x.A.length && x.S.length);
+  const verdict = jb.map(j => { if (j.A.length < 3 || j.S.length < 3) return `<p class="mut">${E(j.n)} : ${j.A.length} passe(s) avec, ${j.S.length} sans. Il en faut <b>3 de chaque</b> pour une comparaison fiable.</p>`;
+    const r = [cmp(j.A, j.S, 'fps', ' FPS', true), cmp(j.A, j.S, 'low', ' en 1 % low', true), cmp(j.A, j.S, 'cpu', ' % CPU en fond', false)];
+    return `<p><b>${E(j.n)}</b> : ` + r.map(x => `${x.vrai ? (x.bon ? '<span style="color:#6ee7a0">' : '<span style="color:#ff7a7a">') : '<span style="color:#98a0ad">'}${x.d >= 0 ? '+' : '−'}${Math.abs(x.d).toFixed(x.k === 'cpu' ? 1 : 0)}${x.u}${x.vrai ? (x.bon ? ' (gain démontré)' : ' (perte démontrée)') : ' (dans la marge de mesure : non démontré)'}</span>`).join(' · ') + '</p>'; }).join('');
+  const dm = s => { const m = Math.floor(s / 60); return m + ':' + String(s % 60).padStart(2, '0'); };
+  const proto = `<div class="card nofold"><b>Test protocolé</b>
+    <p class="mut">Même scène à chaque fois (un entraînement, un coin de carte fixe). Une passe = 5 minutes. Fais <b>3 passes avec</b> OPTI JEUX, puis <b>3 passes sans</b> (désactivé dans OPTI JEUX), sur le même jeu. Les chiffres ne valent que si le protocole est le même.</p>
+    ${BE && BE.actif ? `<p>Passe en cours : <b>${E(BE.jeu)}</b>, ${BE.mode === 'avec' ? 'avec' : 'sans'} OPTI JEUX · reste <b>${dm(BE.reste)}</b> · ${BE.fps != null ? BE.fps + ' FPS' : 'en attente des images…'}</p><button class="b2" id="bstop">Arrêter la passe</button>`
+      : `<p class="mut">Mode de la prochaine passe : <b>${g && g.on ? 'avec' : 'sans'} OPTI JEUX</b>. ${g && g.suivi ? '' : '« Mesurer mes FPS » est désactivé : la passe l\'utilise quand même.'}</p><button class="b1" id="bgo">Lancer une passe de 5 min</button> <span class="mut" id="bmsg"></span>`}
+    ${verdict ? '<div style="margin-top:14px">' + verdict + '</div>' : ''}
+    ${(BL || []).length ? '<div style="margin-top:12px">' + [...BL].reverse().slice(0, 12).map(x => `<div class="pj"><b>${E(x.jeu)}</b><span>${new Date(x.date).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' })} · ${x.mode === 'avec' ? 'avec' : 'sans'} OPTI JEUX</span><span>${x.ok ? Math.round(x.fps) + ' FPS · low ' + x.low : 'invalide : ' + E(x.raison)}</span><span>${x.ok ? 'CPU ' + x.cpu + ' % · RAM ' + x.ram + ' %' + (x.ping != null ? ' · ping ' + x.ping + ' ms (gigue ' + x.jitter + ')' : '') : ''}</span></div>`).join('') + '</div>' : ''}</div>
+    ${BT && BT.length ? `<div class="card nofold"><b>Démarrage de Windows</b><p class="mut">Mesuré par Windows lui-même : ${BT.map(x => x.s + ' s').join(' · ')} (le plus récent en premier). Compare avant/après avoir retiré des programmes du démarrage.</p></div>` : ''}`;
+  $('#page').innerHTML = head('Preuve', 'Preuve', 'Ce que VB OPTI a vraiment fait pendant tes parties.') + bloc + proto + `
   <div class="card nofold"><b>Tes dernières parties</b>${pa.length ? pa.map(x => `<div class="pj"><b>${E(x.jeu)}</b><span>${new Date(x.debut).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' })} · ${dur(x)}</span><span>${x.fps ? Math.round(x.fps) + ' FPS · low ' + Math.round(x.low) : (x.mi ? E(x.mi) : 'FPS non mesurés (ancienne version)')}</span><span>${x.gouv ? 'OPTI JEUX actif' + (x.calmes ? ' · ' + x.calmes + ' calmé(s)' : '') : 'sans OPTI JEUX'}</span></div>`).join('') : '<p class="mut">Pas encore de partie suivie. Active le suivi dans FPS boost puis lance un jeu.</p>'}</div>`;
+
+  const bg = document.getElementById('bgo'); if (bg) bg.onclick = async () => { const r = await api('benchDebut', { minutes: 5 }); if (!r.ok) { const m = document.getElementById('bmsg'); if (m) m.textContent = r.t; return; } go('preuve'); };
+  const bs = document.getElementById('bstop'); if (bs) bs.onclick = async () => { await api('benchStop'); go('preuve'); };
+  if (BE && BE.actif) setTimeout(() => { if (PAGE === 'preuve') go('preuve'); }, 2000);
 };
 
+
+// ---- Conseils par jeu : réglages en jeu compatibles anti-cheat (VB OPTI ne touche jamais au processus du jeu)
+const CONSEILS = {
+  FiveM: ['Jeu limité par le processeur : la RAM en XMP/EXPO et un SSD comptent plus que les graphismes.', 'Extended Distance Scaling : bas (0 à 0,5). Densité de population : 50 % ou moins. Ombres : normales. MSAA et réflexions MSAA : désactivés.', 'DirectX 11. V-Sync désactivé, limite de FPS légèrement sous la fréquence de l\'écran.', 'Ne supprime pas le dossier cache de FiveM à chaque fois : seulement en cas de problème.', 'Anti-cheat : celui de FiveM n\'aime pas les outils qui injectent du code. VB OPTI ne fait que lire les FPS depuis Windows.'],
+  'GTA V': ['DirectX 11. MSAA désactivé (FXAA possible). Distance et densité de population réduites, ombres normales, herbe normale.', 'Réglages avancés : ombres longues et ombres haute résolution désactivées.', 'V-Sync désactivé et limite de FPS sous la fréquence de l\'écran. GTA Online utilise BattlEye : VB OPTI ne touche pas au jeu.'],
+  Fortnite: ['Mode de rendu « Performances » : le moins de saccades et de latence, c\'est le meilleur choix pour jouer.', 'Textures selon ta mémoire vidéo, ombres désactivées, détails des objets bas. NVIDIA : Reflex activé (Activé + Boost). Radeon : Radeon Anti-Lag (version classique du pilote).', 'Limite de FPS un peu sous la fréquence de l\'écran si tu as FreeSync/G-Sync, sinon illimité en mode Performances.', 'Easy Anti-Cheat : VB OPTI ne modifie jamais le processus du jeu.'],
+  VALORANT: ['Rendu multithread activé, qualité des matériaux et des détails en Bas, V-Sync désactivé.', 'Limite de FPS : au moins 2 fois la fréquence de l\'écran, ou illimité si le jeu reste stable. NVIDIA : Reflex activé.', 'Ne désactive ni TPM ni Secure Boot sous Windows 11 (Vanguard les demande). Jamais AMD Anti-Lag+ (mode qui injecte du code et a causé des bannissements).', 'Vanguard : VB OPTI ne touche pas au jeu, il lit seulement les FPS.']
+};
 // ---- Jouer : une carte par jeu, un bouton pour lancer optimisé
 P.jouer = async () => {
   const [L, pa] = await Promise.all([api('jeuxInfo').catch(() => []), api('parties').catch(() => [])]);
@@ -136,9 +165,10 @@ P.jouer = async () => {
   const dur = x => { const m = Math.max(1, Math.round((x.fin - x.debut) / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') : m + ' min'; };
   $('#page').innerHTML = head('Jouer', 'Jouer', 'Choisis ton jeu.') + `<div class="jg">` + tri.map(g => { const n = g.nom, d = der(n), [c1, c2] = (typeof GCOL !== 'undefined' && GCOL[n]) || ['#8c7dff', '#1c1740'];
     return `<div class="jc ${g.detecte ? '' : 'off'}" style="--c1:${c1};--c2:${c2}"><div><h3>${E(n)}</h3><span>${g.enCours ? '● En cours de jeu' : g.detecte ? (d ? 'Dernière partie : ' + new Date(d.debut).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' }) + ' · ' + dur(d) + (d.fps ? ' · ' + Math.round(d.fps) + ' FPS' : '') : 'Détecté sur ce PC') : 'Non détecté'}</span></div>
-      <div class="jb">${g.detecte && g.lancer ? `<button class="b1" data-l="${E(n)}">▶ Lancer</button>` : ''}${g.detecte ? `<button class="b2" data-b="${E(n)}">Réglages</button>` : ''}</div></div>`; }).join('') + `</div>
+      <div class="jb">${g.detecte && g.lancer ? `<button class="b1" data-l="${E(n)}">▶ Lancer</button>` : ''}${g.detecte ? `<button class="b2" data-b="${E(n)}">Réglages</button>` : ''}${g.detecte && CONSEILS[n] ? `<button class="b2" data-c="${E(n)}">Conseils</button>` : ''}</div></div>`; }).join('') + `</div>
   <p class="mut" style="margin:18px 4px"><a class="lk" id="jt">Tous les jeux et ajouter un jeu</a></p>`;
   $('#jt').onclick = () => go('jeux');
+  document.querySelectorAll('#page [data-c]').forEach(b => b.onclick = () => modal('Conseils : ' + b.dataset.c, '<ul>' + CONSEILS[b.dataset.c].map(x => '<li>' + E(x) + '</li>').join('') + '</ul><p class="mut">Conseils généraux : teste avec le test protocolé de la page Preuve pour voir ce qui change vraiment chez toi.</p>', 'OK', ''));
   document.querySelectorAll('#page [data-b]').forEach(b => b.onclick = () => { JG = b.dataset.b; go('fps'); });
   document.querySelectorAll('#page [data-l]').forEach(b => b.onclick = async () => {
     const n = b.dataset.l;
@@ -198,6 +228,24 @@ const res1 = P.reseau; P.reseau = async function () { await res1.apply(this, arg
   const mesure = async () => { const h = document.getElementById('hpg'), v = document.getElementById('hpv'); if (!h) return; h.textContent = '…'; v.textContent = 'Mesure en cours'; let m = null; try { m = await api('ping'); } catch {} if (!document.getElementById('hpg')) return;
     if (typeof m !== 'number') { h.textContent = '—'; v.textContent = 'Pas de réponse : vérifie ta connexion.'; return; } m = Math.round(m); h.textContent = m + ' ms'; h.style.color = m <= 40 ? '#6ee7a0' : m <= 80 ? '#ffb86b' : '#ff7a7a'; v.textContent = m <= 20 ? 'Excellent pour jouer.' : m <= 40 ? 'Très bon.' : m <= 80 ? 'Correct.' : 'Élevé : essaie un câble ou un autre DNS plus bas.'; };
   const bt = document.getElementById('hrt'); if (bt) bt.onclick = mesure; mesure(); };
+
+
+// ---- Mise à jour : écran V2 avec vraie progression (téléchargement, installation, redémarrage)
+window.majLance = async () => {
+  const old = document.getElementById('majov'); if (old) old.remove();
+  const d = document.createElement('div'); d.id = 'majov';
+  d.innerHTML = `<div class="mj"><div class="mjav"><img src="avatar.jpg" alt=""></div><h2>Mise à jour</h2><p class="mjs" id="mjs">Préparation…</p>
+    <div class="mjb"><i id="mjf" class="ind"></i></div><div class="mjp"><span id="mjt">—</span><span id="mjn"></span></div>
+    <ol class="mjst"><li id="e1" class="on">Téléchargement</li><li id="e2">Installation</li><li id="e3">Redémarrage</li></ol>
+    <p class="mjh">Ne ferme rien. VB OPTI se rouvre tout seul, tes réglages sont gardés.</p></div>`;
+  document.body.appendChild(d);
+  const set = (n, txt) => { ['e1', 'e2', 'e3'].forEach((id, i) => { const e = document.getElementById(id); if (e) { e.classList.toggle('on', i + 1 === n); e.classList.toggle('ok', i + 1 < n); } }); const s = document.getElementById('mjs'); if (s) s.textContent = txt; };
+  try { window.vb.onDl && window.vb.onDl(m => { const f = document.getElementById('mjf'); if (!f) return;
+    if (m.total > 0) { const p = Math.min(100, Math.round(m.recu / m.total * 100)); f.classList.remove('ind'); f.style.width = p + '%'; document.getElementById('mjt').textContent = p + ' %'; document.getElementById('mjn').textContent = (m.recu / 1048576).toFixed(0) + ' / ' + (m.total / 1048576).toFixed(0) + ' Mo';
+      if (p >= 100) { set(2, 'Installation…'); f.classList.add('ind'); f.style.width = ''; document.getElementById('mjt').textContent = ''; document.getElementById('mjn').textContent = ''; setTimeout(() => set(3, 'Redémarrage…'), 9000); } else set(1, 'Téléchargement de la nouvelle version…'); } }); } catch {}
+  set(1, 'Téléchargement de la nouvelle version…');
+  const x = await window.vb.api('majInstaller'); if (!x.ok) d.remove(); return x;
+};
 
 // ---- Windows et Latence : explications repliées, seul l'essentiel reste visible
 const lat0 = P.lat; P.lat = async function () { await lat0.apply(this, arguments); const pg = document.getElementById('page'); if (!pg || PAGE !== 'lat') return;

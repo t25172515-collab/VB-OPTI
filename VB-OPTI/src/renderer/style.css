@@ -795,3 +795,36 @@ html.clair .card{box-shadow:0 1px 2px #0000000a,0 10px 26px -22px #1b2236}
 
 .card.nofold>p.mut{-webkit-line-clamp:unset!important;display:block!important;max-width:none}
 .pk a{color:inherit!important;text-decoration:none;opacity:.6}.pk a:hover{opacity:1}
+
+/* ===================== v6 : les animations d'avant sont de retour (rideau, ligne de lumière, indicateur du menu, lueur, ressort), en plus fluide ===================== */
+:root{--spring:cubic-bezier(.34,1.56,.64,1)}
+/* changement de page : les blocs se révèlent en rideau de gauche à droite, en cascade */
+@keyframes wipe2{from{opacity:0;clip-path:inset(0 100% 0 0 round 22px);transform:translate3d(-14px,0,0)}55%{opacity:1}to{opacity:1;clip-path:inset(-20px -20px -30px -20px round 22px);transform:none}}
+#page.in .fxi,#page.in .card.fxi{animation:wipe2 .55s cubic-bezier(.22,1,.36,1) backwards!important;animation-delay:calc(min(var(--i,0),8)*55ms)!important}
+#page.in{animation:none!important}
+/* ligne de lumière qui balaie la page */
+#sl{background:linear-gradient(90deg,transparent,#fff 30%,#fff 70%,transparent);box-shadow:0 0 18px 2px #ffffff70}
+html.clair #sl{background:linear-gradient(90deg,transparent,#15171c 30%,#15171c 70%,transparent);box-shadow:0 0 16px 2px #15171c55}
+#sl.go{animation:sweep .75s cubic-bezier(.4,0,.2,1)}
+/* menu : l'indicateur glisse d'une page à l'autre (remplace le petit trait fixe) et le menu arrive en cascade */
+#nav a::before{display:none!important}
+#nv{background:#fff;box-shadow:0 0 12px #fff8;left:6px;width:3px;transition:transform .38s var(--spring),height .38s var(--spring),opacity .2s}
+html.clair #nv{background:#15171c;box-shadow:0 0 10px #15171c44}
+#nav.go .ppm,#nav.go h4,#nav.go a{animation:navIn .45s cubic-bezier(.22,1,.36,1) backwards;animation-delay:calc(var(--n,0)*22ms)}
+/* lueur qui suit la souris sur les blocs */
+.card{position:relative}
+.card::after{display:block!important;content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(340px circle at var(--mx,50%) var(--my,50%),#ffffff10,transparent 62%);opacity:0;transition:opacity .3s}
+.card:hover::after{opacity:1}
+html.clair .card::after{background:radial-gradient(340px circle at var(--mx,50%) var(--my,50%),#00000009,transparent 62%)}
+.card.rep:not(.ouvert)::after{display:none!important}
+/* relief au survol et ressort sur les fenêtres et boutons */
+.card:hover{transform:translate3d(0,-2px,0)}
+.card.rep:not(.ouvert):hover{transform:none}
+.box{animation:pop4 .38s var(--spring)}
+@keyframes pop4{from{opacity:0;transform:translate3d(0,16px,0) scale(.94)}to{opacity:1;transform:none}}
+.b1,.b2{position:relative;overflow:hidden}
+html.clair .b1 .rp{background:#ffffff40}
+#up{transition:opacity .25s,transform .3s var(--spring)}
+/* fluidité : tout ce qui bouge passe par le processeur graphique */
+.card,.box,#nv,#sl,#nav a{backface-visibility:hidden}
+@media (prefers-reduced-motion:reduce){#page.in .fxi{animation:none!important}.box{animation:none}}

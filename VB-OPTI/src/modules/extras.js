@@ -103,7 +103,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     if (FL().gouv === false) return;
     try { // gouverneur : calme en direct les programmes qui volent du processeur pendant la partie (rien n'est fermé)
             const EXCL = exclusions(g);
-            const S = cur; if (!S) return; S.calmes = []; S.gouv = await core.gouv(EXCL, e => { if (!e) return; if (e.a === 'on' && e.n) { const dq = e.r === 'disque'; S.calmes.push({ n: String(e.n).slice(0, 40), cpu: Number(e.cpu) || 0, mb: Number(e.mb) || 0, r: dq ? 'disque' : 'cpu' }); journal.ecrire('OPTI JEUX : ' + e.n + ' calmé pendant la partie (' + (dq ? (Number(e.mb) || 0) + ' Mo/s sur le disque' : (Number(e.cpu) || 0) + ' % du processeur') + ')'); } else if (e.a === 'off' && e.n) journal.ecrire('OPTI JEUX : ' + e.n + ' rendu (calmé ou passé au premier plan)'); });
+            const S = cur; if (!S) return; S.calmes = []; S.gainCpu = 0; S.gouv = await core.gouv(EXCL, e => { if (!e) return; if (e.a === 'on' && e.n) { const dq = e.r === 'disque'; S.calmes.push({ n: String(e.n).slice(0, 40), cpu: Number(e.cpu) || 0, mb: Number(e.mb) || 0, r: dq ? 'disque' : 'cpu' }); if (!dq) S.gainCpu = (S.gainCpu || 0) + (Number(e.cpu) || 0); journal.ecrire('OPTI JEUX : ' + e.n + ' calmé pendant la partie (' + (dq ? (Number(e.mb) || 0) + ' Mo/s sur le disque' : (Number(e.cpu) || 0) + ' % du processeur') + ')'); } else if (e.a === 'off' && e.n) journal.ecrire('OPTI JEUX : ' + e.n + ' rendu (calmé ou passé au premier plan)'); }, FL().strict === true || ((FL().strictJeu || {})[S.jeu] === true));
           } catch {}
   }
   let calmeNoms = [];
@@ -201,7 +201,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       if (g && cur && (c.actif || c.lat) && Date.now() - (cur.sb || 0) > 30000) { cur.sb = Date.now(); await memoire(false); }
       if (g && cur && c.suivi && Date.now() - (cur.cp || 0) > 60000) { cur.cp = Date.now(); store.set('partieCours', { jeu: cur.jeu, debut: cur.debut, fin: cur.cp }); } // point de sauvegarde : une partie n'est pas perdue si VB OPTI est fermé pendant le jeu
       if (g && !cur && (c.actif || c.suivi || c.lat || c.conc || c.alerte)) {
-        cur = { jeu: g.nom, debut: Date.now(), fermes: [], power: null }; API.enJeu(true);
+        cur = { jeu: g.nom, debut: Date.now(), fermes: [], power: null }; API.enJeu(true); if (c.suivi) { try { const m = await core.fps(g.proc); if (m && cur) cur.mesure = m; } catch {} } // mesure des FPS (lecture seule)
         if (c.suivi) store.set('partieCours', { jeu: g.nom, debut: cur.debut, fin: cur.debut });
         if (!c.actif && !c.lat) notify('Jeu détecté', g.nom + ' est lancé. VB OPTI veille sur ton PC.');
         if (c.actif) notify('FPS boost activé', g.nom + ' détecté.');
@@ -219,17 +219,19 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
           }
         }
         if (c.lat) { await new Promise(r => setTimeout(r, 45000)); /* on attend la fin du chargement du jeu avant les réglages : pas de saccade au lancement */ if (!cur) return; if (!cur.fond) cur.fond = await fondStart(); if (!cur.timer) { cur.timer = await timerStart(); } if (!cur.discret) { cur.discret = true; await discret(true); } if (!cur.gouv) await gouvStart(g); await latenceStart(cur); notify('Mode sans délai', g.nom + ' : ' + ((cur.sys && cur.sys.ok) || 0) + ' réglage(s) système + réseau optimisés.'); }
+        if (!c.actif && !c.lat && FL().gouv !== false) await gouvStart(g); // OPTI JEUX marche aussi seul, sans FPS boost
         if (c.conc) { cur.conc = await API.concStart(); }
       } else if (g && cur && c.alerte && Date.now() - (cur.tt || 0) > 15000) { // alerte surchauffe : une mesure toutes les 15 s, seulement pendant un jeu
         cur.tt = Date.now(); const t = await API.temps(), seuil = Number(c.seuil) || 85, max = Math.max(t.cpu || 0, t.gpu || 0); cur.tmax = Math.max(cur.tmax || 0, max);
         if (max >= seuil && Date.now() - (cur.at || 0) > 180000) { cur.at = Date.now(); API.alerteSon(); notify('Surchauffe', `${t.cpu ? 'CPU ' + t.cpu + ' °C' : ''}${t.cpu && t.gpu ? ' · ' : ''}${t.gpu ? 'GPU ' + t.gpu + ' °C' : ''} (seuil ${seuil} °C). Vérifie ta ventilation.`); }
       } else if (!g && cur) {
         const s = cur; cur = null; API.enJeu(false); try { const an = analyser(s, c); if (an) notify('Partie terminée : ' + s.jeu, an.resume); } catch (e) { journal.ecrire('Analyse de partie : ' + e); }
-        timerStop(s.timer); if (s.reac && s.reac.size) { try { await core.calme(false, [...s.reac]); } catch {} } if (s.gouv) { try { await s.gouv.stop(); } catch {} { const t = store.get('gouvTot') || { parties: 0, calmes: 0 }; t.parties++; t.calmes += (s.calmes || []).length; store.set('gouvTot', t); } store.set('gouvDern', { jeu: s.jeu, date: Date.now(), calmes: (s.calmes || []).slice(0, 12) }); } if (s.discret) await discret(false); await fondStop(s.fond); await latenceStop(s); if (!s.lat && s.sys) await sysStop(s); if (s.conc) await API.concStop();
+        timerStop(s.timer); if (s.reac && s.reac.size) { try { await core.calme(false, [...s.reac]); } catch {} } if (s.gouv) { try { await s.gouv.stop(); } catch {} { const t = store.get('gouvTot') || { parties: 0, calmes: 0 }; t.parties++; t.calmes += (s.calmes || []).length; store.set('gouvTot', t); } store.set('gouvDern', { jeu: s.jeu, date: Date.now(), calmes: (s.calmes || []).slice(0, 12), gain: Math.round(s.gainCpu || 0) }); } if (s.discret) await discret(false); await fondStop(s.fond); await latenceStop(s); if (!s.lat && s.sys) await sysStop(s); if (s.conc) await API.concStop();
         if (s.lat) notify('Mode sans délai terminé', 'Réglages remis.');
         if (c.actif) notify('FPS boost terminé', s.jeu + ' fermé : réglages remis.');
         store.set('partieCours', null);
-        if (c.suivi) { const p = store.get('parties') || []; p.push({ jeu: s.jeu, debut: s.debut, fin: Date.now() }); store.set('parties', p.slice(-200)); }
+        let fm = null; if (s.mesure) { try { fm = await s.mesure.stop(); } catch {} }
+        if (c.suivi) { const p = store.get('parties') || []; p.push({ jeu: s.jeu, debut: s.debut, fin: Date.now(), gouv: !!s.gouv, calmes: (s.calmes || []).length, gain: Math.round(s.gainCpu || 0), fps: fm ? fm.fps : 0, low: fm ? fm.low : 0, pics: fm ? fm.pics : 0, noms: [...new Set((s.calmes || []).map(x => x.n))].slice(0, 6) }); store.set('parties', p.slice(-200)); }
         for (const p of s.fermes) await ps(`Start-Process '${esc(p)}'`);
         if (['eco', 'equilibre', 'perf', 'ultime'].includes(s.power)) await R.appliquer('power', s.power, 'profil'); store.set('sessionAvant', null);
       }
@@ -445,12 +447,13 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       return { carte: b.carte || '', ver: (b.fab || '') + ' ' + (b.ver || ''), date: b.date || '', items: D };
     },
     ouvrir(k) { const u = { pilotes: 'https://www.amd.com/fr/support', pilotesNvidia: 'https://www.nvidia.com/fr-fr/drivers/', pilotesIntel: 'https://www.intel.fr/content/www/fr/fr/download-center/home.html', presentmon: 'https://github.com/GameTechDev/PresentMon/releases' }[k]; if (u) shell.openExternal(u); return !!u; },
-    gouvEtat: () => ({ garde: FL().garde || [], tot: store.get('gouvTot') || { parties: 0, calmes: 0 }, actif: !!(cur && cur.gouv), jeu: cur ? cur.jeu : null, calmes: cur && cur.calmes ? cur.calmes.slice(0, 12) : [], dern: store.get('gouvDern') || null, on: FL().gouv !== false, boost: !!(FL().actif || FL().lat) }),
+    gouvEtat: () => ({ garde: FL().garde || [], tot: store.get('gouvTot') || { parties: 0, calmes: 0 }, actif: !!(cur && cur.gouv), jeu: cur ? cur.jeu : null, calmes: cur && cur.calmes ? cur.calmes.slice(0, 12) : [], gain: cur ? Math.round(cur.gainCpu || 0) : 0, strict: FL().strict === true, strictJeu: FL().strictJeu || {}, jeux: GAMES.map(g => g.nom), suivi: !!FL().suivi, dern: store.get('gouvDern') || null, on: FL().gouv !== false, boost: !!(FL().actif || FL().lat) }),
     fpsGet: () => ({ ...FL(), apps: APPS, jeux: GAMES.map(g => g.nom) }),
     fpsSet(p) {
       const c = { ...FL() };
-      for (const k of ['actif', 'suivi', 'freeze', 'lat', 'conc', 'alerte', 'stream', 'gouv']) if (typeof p[k] === 'boolean') c[k] = p[k];
+      for (const k of ['actif', 'suivi', 'freeze', 'lat', 'conc', 'alerte', 'stream', 'gouv', 'strict']) if (typeof p[k] === 'boolean') c[k] = p[k];
       if (Array.isArray(p.garde)) c.garde = p.garde.map(x => String(x).replace(/\.exe$/i, '').trim()).filter(x => /^[\w.-]{1,40}$/.test(x)).slice(0, 30);
+      if (p.strictJeu && typeof p.strictJeu === 'object') { const o = {}; for (const g of GAMES) if (typeof p.strictJeu[g.nom] === 'boolean') o[g.nom] = p.strictJeu[g.nom]; c.strictJeu = o; } // mode strict réglé jeu par jeu
       if (Number.isFinite(p.seuil)) c.seuil = Math.max(60, Math.min(100, Math.round(p.seuil)));
       if (Array.isArray(p.ferme)) c.ferme = p.ferme.filter(x => APPS.includes(x));
       if (p.profils && typeof p.profils === 'object') { const o = {}; for (const g of GAMES) { const x = p.profils[g.nom]; if (x) o[g.nom] = { power: ['', 'perf', 'ultime'].includes(x.power) ? x.power : '', fermer: !!x.fermer }; } c.profils = o; }

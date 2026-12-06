@@ -16,6 +16,9 @@
 #include <psapi.h>
 #include <mmsystem.h>
 #include <winioctl.h>
+#include <evntrace.h>
+#include <evntcons.h>
+#include <algorithm>
 #include <iphlpapi.h>
 #include <pdh.h>
 #include <pdhmsg.h>
@@ -584,8 +587,8 @@ static int stallCmd(const std::vector<W>& a) {
 }
 
 // ---------- « gouv » : gouverneur de la partie ----------
-// Toutes les 2 s, regarde chaque programme. Un programme (hors jeu, hors Windows, hors enregistrement/stream) qui consomme >= 7 % du processeur
-// pendant 2 mesures de suite est calmé : priorité basse + mode économie + mémoire/disque derrière le jeu. Dès qu'il se calme (< 2 % pendant 10 s),
+// Toutes les secondes, regarde chaque programme. Un programme (hors jeu, hors Windows, hors enregistrement/stream) qui consomme >= 7 % du processeur
+// pendant 2 mesures de suite (2 s) est calmé : priorité basse + mode économie + mémoire/disque derrière le jeu. Dès qu'il se calme (< 2 % pendant 10 s),
 // ou quand la partie se termine, tout lui est rendu. Chaque action est écrite en une ligne JSON.
 struct Calme { DWORD classe; int bas; W nom; };
 static bool sousWindows(HANDLE h) {
@@ -604,7 +607,13 @@ static void rendre(DWORD pid, const Calme& c) {
   prioMemIo(h, 5, 2);
   CloseHandle(h);
 }
-static int gouvCmd(const std::vector<W>& excl) {
+static int gouvCmd(const std::vector<W>& args) {
+  int seuilCpu = 7; double seuilIo = 20; std::vector<W> excl; // options : --cpu N (%), --io N (Mo/s) ; le reste = noms jamais touchés
+  for (size_t i = 0; i < args.size(); i++) {
+    if (args[i] == L"--cpu" && i + 1 < args.size()) { int v = _wtoi(args[++i].c_str()); if (v >= 2 && v <= 50) seuilCpu = v; }
+    else if (args[i] == L"--io" && i + 1 < args.size()) { double v = _wtof(args[++i].c_str()); if (v >= 3 && v <= 500) seuilIo = v; }
+    else excl.push_back(args[i]);
+  }
   SYSTEM_INFO si; GetSystemInfo(&si); int ncpu = si.dwNumberOfProcessors > 0 ? (int)si.dwNumberOfProcessors : 1;
   std::map<DWORD, std::pair<ULONGLONG, ULONGLONG>> prev; // pid -> (temps processeur, horloge) en 100 ns
   std::map<DWORD, int> chaud, froid; std::map<DWORD, Calme> calmes; std::map<DWORD, ULONGLONG> prevIo;
@@ -640,9 +649,9 @@ static int gouvCmd(const std::vector<W>& excl) {
             auto cm = calmes.find(pid);
             if (cm != calmes.end()) {
               if (pid == av) { rendre(pid, cm->second); out("{\"a\":\"off\",\"pid\":" + std::to_string((unsigned long)pid) + ",\"n\":\"" + jsonEsc(u8(cm->second.nom).c_str()) + "\"}"); calmes.erase(cm); froid.erase(pid); chaud.erase(pid); }
-              else if (pct < 2 && mbs < 2) { if (++froid[pid] >= 5) { rendre(pid, cm->second); out("{\"a\":\"off\",\"pid\":" + std::to_string((unsigned long)pid) + ",\"n\":\"" + jsonEsc(u8(cm->second.nom).c_str()) + "\"}"); calmes.erase(cm); froid.erase(pid); chaud.erase(pid); } }
+              else if (pct < 2 && mbs < 2) { if (++froid[pid] >= 10) { rendre(pid, cm->second); out("{\"a\":\"off\",\"pid\":" + std::to_string((unsigned long)pid) + ",\"n\":\"" + jsonEsc(u8(cm->second.nom).c_str()) + "\"}"); calmes.erase(cm); froid.erase(pid); chaud.erase(pid); } }
               else froid[pid] = 0;
-            } else if ((pct >= 7 || mbs >= 20) && pid != av && !protege(b) && calmes.size() < 12) {
+            } else if ((pct >= seuilCpu || mbs >= seuilIo) && pid != av && !protege(b) && calmes.size() < 12) {
               bool exclu = minus(b) == L"vbcore" || minus(b).compare(0, 6, L"vb opt") == 0;
               for (auto& x : excl) if (joker(b, x)) { exclu = true; break; }
               // programmes de Windows qui chargent le PC pendant une partie (mises à jour, indexation, télémétrie) : calmés aussi, jamais fermés
@@ -657,7 +666,7 @@ static int gouvCmd(const std::vector<W>& excl) {
                       prioMemIo(h, 3, 1);
                       if (ms.dwMemoryLoad >= 80) EmptyWorkingSet(h); // mémoire presque pleine : elle rend la sienne au jeu
                       calmes[pid] = { cl, 0, b }; froid[pid] = 0;
-                      out("{\"a\":\"on\",\"pid\":" + std::to_string((unsigned long)pid) + ",\"n\":\"" + jsonEsc(u8(b).c_str()) + "\",\"cpu\":" + std::to_string(pct) + ",\"mb\":" + std::to_string((int)mbs) + ",\"r\":\"" + (mbs >= 20 && pct < 7 ? "disque" : "cpu") + "\"}");
+                      out("{\"a\":\"on\",\"pid\":" + std::to_string((unsigned long)pid) + ",\"n\":\"" + jsonEsc(u8(b).c_str()) + "\",\"cpu\":" + std::to_string(pct) + ",\"mb\":" + std::to_string((int)mbs) + ",\"r\":\"" + (mbs >= seuilIo && pct < seuilCpu ? "disque" : "cpu") + "\"}");
                     }
                   }
                   chaud[pid] = 0;
@@ -672,7 +681,7 @@ static int gouvCmd(const std::vector<W>& excl) {
     }
     for (auto it = prev.begin(); it != prev.end();) { if (!vivants.count(it->first)) { prevIo.erase(it->first); calmes.erase(it->first); chaud.erase(it->first); froid.erase(it->first); it = prev.erase(it); } else ++it; }
     bool fin = false;
-    for (int i = 0; i < 20 && !fin; i++) { // 2 s, en vérifiant chaque 100 ms que l'application est toujours là
+    for (int i = 0; i < 10 && !fin; i++) { // 1 s, en vérifiant chaque 100 ms que l'application est toujours là
       Sleep(100); DWORD n = 0;
       if (in && in != INVALID_HANDLE_VALUE && GetFileType(in) == FILE_TYPE_PIPE && !PeekNamedPipe(in, nullptr, 0, nullptr, &n, nullptr)) fin = true;
     }
@@ -680,6 +689,67 @@ static int gouvCmd(const std::vector<W>& excl) {
   }
   for (auto& c : calmes) rendre(c.first, c.second);
   out("{\"a\":\"fin\",\"n\":" + std::to_string((int)calmes.size()) + "}");
+  return 0;
+}
+
+// ---- fps : mesure les images par seconde d'un jeu (trace Windows « Present » de DXGI, comme PresentMon). Lecture seule, demande les droits administrateur.
+static std::map<DWORD, std::vector<ULONGLONG>> g_fr; static CRITICAL_SECTION g_fcs; static LONGLONG g_qf = 1;
+static const GUID G_DXGI = {0xCA11C036, 0x0102, 0x4A2D, {0xA6, 0xAD, 0xF0, 0x3C, 0xFE, 0xD5, 0xD3, 0xC9}};
+static VOID WINAPI fpsEv(PEVENT_RECORD e) {
+  if (e->EventHeader.EventDescriptor.Id == 42 && IsEqualGUID(e->EventHeader.ProviderId, G_DXGI)) {
+    EnterCriticalSection(&g_fcs); std::vector<ULONGLONG>& v = g_fr[e->EventHeader.ProcessId];
+    if (v.size() < 3000000) v.push_back((ULONGLONG)e->EventHeader.TimeStamp.QuadPart);
+    LeaveCriticalSection(&g_fcs);
+  }
+}
+static DWORD WINAPI fpsThread(LPVOID p) { TRACEHANDLE h = *(TRACEHANDLE*)p; ProcessTrace(&h, 1, nullptr, nullptr); return 0; }
+static void fpsInit(EVENT_TRACE_PROPERTIES* P, size_t sz) {
+  memset(P, 0, sz); P->Wnode.BufferSize = (ULONG)sz; P->Wnode.Flags = WNODE_FLAG_TRACED_GUID; P->Wnode.ClientContext = 1;
+  P->LogFileMode = EVENT_TRACE_REAL_TIME_MODE; P->LoggerNameOffset = sizeof(EVENT_TRACE_PROPERTIES);
+}
+static bool nomOk(W n, const W& motifs) { // n = nom du programme ; motifs = « a|b* » (sans .exe)
+  if (n.size() > 4 && n.substr(n.size() - 4) == L".exe") n = n.substr(0, n.size() - 4);
+  size_t i = 0; while (i <= motifs.size()) { size_t j = motifs.find(L'|', i); if (j == W::npos) j = motifs.size(); W m = motifs.substr(i, j - i);
+    if (!m.empty()) { if (m.back() == L'*') { if (n.compare(0, m.size() - 1, m, 0, m.size() - 1) == 0) return true; } else if (n == m) return true; }
+    i = j + 1; }
+  return false;
+}
+static int fpsCmd(const std::vector<W>& a) {
+  W nom = a.empty() ? L"" : a[0]; for (auto& ch : nom) ch = (wchar_t)towlower(ch);
+  InitializeCriticalSection(&g_fcs); LARGE_INTEGER f; QueryPerformanceFrequency(&f); g_qf = f.QuadPart > 0 ? f.QuadPart : 1;
+  const wchar_t* sess = L"VBOPTI_FPS"; size_t sz = sizeof(EVENT_TRACE_PROPERTIES) + 512; std::vector<char> buf(sz, 0);
+  EVENT_TRACE_PROPERTIES* P = (EVENT_TRACE_PROPERTIES*)buf.data();
+  fpsInit(P, sz); ControlTraceW(0, sess, P, EVENT_TRACE_CONTROL_STOP); // une ancienne session oubliée
+  fpsInit(P, sz); TRACEHANDLE th = 0; ULONG r = StartTraceW(&th, sess, P);
+  if (r != ERROR_SUCCESS) { out("{\"a\":\"err\",\"c\":" + std::to_string((unsigned long)r) + "}"); return 2; }
+  r = EnableTraceEx2(th, &G_DXGI, EVENT_CONTROL_CODE_ENABLE_PROVIDER, TRACE_LEVEL_VERBOSE, 0, 0, 0, nullptr);
+  if (r != ERROR_SUCCESS) { out("{\"a\":\"err\",\"c\":" + std::to_string((unsigned long)r) + "}"); fpsInit(P, sz); ControlTraceW(th, nullptr, P, EVENT_TRACE_CONTROL_STOP); return 2; }
+  EVENT_TRACE_LOGFILEW lf; memset(&lf, 0, sizeof(lf)); lf.LoggerName = (LPWSTR)sess;
+  lf.ProcessTraceMode = PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD | PROCESS_TRACE_MODE_RAW_TIMESTAMP; lf.EventRecordCallback = fpsEv;
+  TRACEHANDLE ph = OpenTraceW(&lf);
+  if (ph == ((TRACEHANDLE)INVALID_HANDLE_VALUE)) { out("{\"a\":\"err\",\"c\":-1}"); fpsInit(P, sz); ControlTraceW(th, nullptr, P, EVENT_TRACE_CONTROL_STOP); return 2; }
+  HANDLE thr = CreateThread(nullptr, 0, fpsThread, &ph, 0, nullptr);
+  out("{\"a\":\"debut\"}");
+  HANDLE in = GetStdHandle(STD_INPUT_HANDLE); std::map<DWORD, W> noms;
+  for (;;) { // on note le nom des programmes qui dessinent, car le jeu peut déjà être fermé quand on s'arrête
+    HANDLE sn = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (sn != INVALID_HANDLE_VALUE) { PROCESSENTRY32W pe; pe.dwSize = sizeof(pe);
+      EnterCriticalSection(&g_fcs); if (Process32FirstW(sn, &pe)) do { if (g_fr.count(pe.th32ProcessID)) { W n = pe.szExeFile; for (auto& ch : n) ch = (wchar_t)towlower(ch); noms[pe.th32ProcessID] = n; } } while (Process32NextW(sn, &pe)); LeaveCriticalSection(&g_fcs); CloseHandle(sn); }
+    DWORD av = 0; if (!PeekNamedPipe(in, nullptr, 0, nullptr, &av, nullptr)) break;
+    if (av) { char b[256]; DWORD n = 0; if (!ReadFile(in, b, sizeof(b), &n, nullptr) || n == 0) break; }
+    Sleep(2000);
+  }
+  fpsInit(P, sz); ControlTraceW(th, nullptr, P, EVENT_TRACE_CONTROL_STOP); WaitForSingleObject(thr, 5000); CloseTrace(ph);
+  DWORD best = 0; size_t bn = 0; EnterCriticalSection(&g_fcs);
+  for (auto& kv : g_fr) { if (kv.second.size() < 60) continue; bool ok = nom.empty() || (noms.count(kv.first) && nomOk(noms[kv.first], nom)); if (ok && kv.second.size() > bn) { bn = kv.second.size(); best = kv.first; } }
+  std::vector<double> d; if (best) { std::vector<ULONGLONG>& v = g_fr[best]; std::sort(v.begin(), v.end());
+    for (size_t i = 1; i < v.size(); i++) { double ms = (double)(v[i] - v[i - 1]) * 1000.0 / (double)g_qf; if (ms > 0.2 && ms < 1000) d.push_back(ms); } }
+  LeaveCriticalSection(&g_fcs);
+  if (d.size() < 60) { out("{\"a\":\"fin\",\"n\":" + std::to_string(d.size()) + ",\"fps\":0,\"low\":0,\"pics\":0}"); return 0; }
+  double sum = 0; for (double x : d) sum += x; double moy = sum / d.size();
+  std::vector<double> s2 = d; std::sort(s2.begin(), s2.end()); double med = s2[s2.size() / 2], p99 = s2[(size_t)(s2.size() * 0.99)]; int pics = 0;
+  for (double x : d) if (x > med * 2.5 && x > 25.0) pics++;
+  char o[200]; snprintf(o, sizeof(o), "{\"a\":\"fin\",\"n\":%d,\"fps\":%.1f,\"low\":%.1f,\"pics\":%d}", (int)d.size(), 1000.0 / moy, 1000.0 / p99, pics); out(o);
   return 0;
 }
 
@@ -691,7 +761,7 @@ int main() {
   std::vector<W> a;
   for (int i = 2; i < argc; i++) a.push_back(av[i]);
   int r = 1;
-  if (c == L"ver") { out("vbcore 9"); r = 0; }
+  if (c == L"ver") { out("vbcore 12"); r = 0; }
   else if (c == L"procs") r = procs();
   else if (c == L"regget" && a.size() == 2) r = regget(a[0], a[1]);
   else if (c == L"regset" && a.size() == 3) r = regset(a[0], a[1], a[2]);
@@ -706,6 +776,7 @@ int main() {
   else if (c == L"ecopid") r = ecoPidCmd(a);
   else if (c == L"calme") r = calmeCmd(a);
   else if (c == L"gouv") r = gouvCmd(a);
+  else if (c == L"fps") r = fpsCmd(a);
   else if (c == L"jeuprio") r = jeuPrioCmd(a);
   else if (c == L"size") r = sizeCmd(a);
   else if (c == L"clean") r = cleanCmd(a);

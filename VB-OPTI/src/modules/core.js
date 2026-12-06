@@ -73,12 +73,20 @@ exports.eco = async (proc) => { const noms = String(proc || '').split('|').filte
 exports.calme = async (on, noms) => { if (!Array.isArray(noms) || !noms.length || !noms.every(nomOk)) return null; const o = await run(['calme', on ? 'on' : 'off', ...noms]); return o === null ? null : (parseInt(o, 10) || 0); };
 exports.jeuPrio = async (proc) => { const noms = String(proc || '').split('|').filter(Boolean); if (!noms.length || !noms.every(nomOk)) return null; const o = await run(['jeuprio', ...noms]); return o === null ? null : (parseInt(o, 10) || 0); };
 // ---- Gouverneur de partie : calme en direct les programmes qui prennent trop de processeur, rend tout à la fin ----
-exports.gouv = async (exclus, cb) => {
+exports.gouv = async (exclus, cb, strict) => {
   if (!(await pret())) return null; const p = chemin(); if (!p) return null;
   const ex = (exclus || []).map(String).filter(x => /^[\w.*-]+$/.test(x));
-  let cp; try { cp = spawn(p, ['gouv', ...ex], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); } catch { return null; }
+  let cp; try { cp = spawn(p, ['gouv', ...(strict ? ['--cpu', '3', '--io', '8'] : []), ...ex], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); } catch { return null; }
   let buf = ''; cp.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); try { cb(JSON.parse(l)); } catch {} } });
   let fini = false; const attente = new Promise(r => { cp.on('exit', () => { fini = true; r(); }); cp.on('error', () => { fini = true; r(); }); });
   return { async stop() { try { cp.stdin.end(); } catch {} await Promise.race([attente, new Promise(r => setTimeout(r, 4500))]); if (!fini) { try { cp.kill(); } catch {} } } };
+};
+exports.fps = async (proc) => { // mesure les FPS du jeu pendant la partie ; stop() rend { fps, low, pics, n } ou null
+  if (!(await pret())) return null; const p = chemin(); if (!p) return null;
+  const nom = String(proc || '').toLowerCase().replace(/\.exe/g, ''); if (!/^[\w.*|-]*$/.test(nom)) return null;
+  let cp; try { cp = spawn(p, ['fps', nom], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); } catch { return null; }
+  let buf = '', res = null, err = false; cp.stdout.on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); try { const o = JSON.parse(l); if (o.a === 'fin') res = o; else if (o.a === 'err') err = true; } catch {} } });
+  let fini = false; const attente = new Promise(r => { cp.on('exit', () => { fini = true; r(); }); cp.on('error', () => { fini = true; err = true; r(); }); });
+  return { async stop() { try { cp.stdin.end(); } catch {} await Promise.race([attente, new Promise(r => setTimeout(r, 9000))]); if (!fini) { try { cp.kill(); } catch {} } return res && res.fps > 0 ? { fps: res.fps, low: res.low, pics: res.pics, n: res.n } : null; }, get erreur() { return err; } };
 };
 exports.ecoPid = async (mode, pids) => { if (!['on', 'reset'].includes(mode) || !pids.every(Number.isInteger) || !pids.length) return null; const o = await run(['ecopid', mode, ...pids.map(String)]); return o === null ? null : Number(o.trim()) || 0; };

@@ -43,21 +43,44 @@ const barre = async () => { const pg = document.getElementById('page'); if (!pg)
   try { const g = await api('gouvEtat'), st = document.getElementById('gst'); if (st) { st.className = 'ojst ' + (g.actif ? 'live' : g.on ? '' : 'off'); st.querySelector('b').textContent = g.actif ? 'En marche' : g.on ? 'Prêt' : 'Désactivé'; st.onclick = () => go('opti'); } } catch {} };
 new MutationObserver(() => { const pg = document.getElementById('page'); if (pg && pg.children.length && !(pg.firstElementChild && pg.firstElementChild.id === 'gbar')) barre(); }).observe(document.getElementById('page'), { childList: true });
 // ---- Ctrl K : chercher une page ou une action
-const MOTS = { lat: 'ping minuteur latence souris', opti: 'gouverneur calmer programmes processeur strict', smart: 'windows réglages alimentation hags nagle', jeux: 'jouer jeux fortnite fivem valorant gta', preuve: 'preuve parties avant après fps', temp: 'nettoyage fichiers temporaires', reseau: 'réseau ping dns', vent: 'ventilateurs températures', radeon: 'pilote graphique gpu amd', demarrage: 'démarrage programmes' };
-function recherche() {
+const MOTS = { dash: 'accueil tableau de bord score', jouer: 'jouer lancer jeux démarrer', preuve: 'preuve parties avant après fps comparer gain', lat: 'ping minuteur latence souris délai input lag', opti: 'opti jeux gouverneur calmer programmes processeur strict chronologie', smart: 'windows réglages alimentation hags nagle plan ultime mode jeu', jeux: 'mes jeux ajouter fortnite fivem valorant gta', temp: 'nettoyage fichiers temporaires cache espace disque libérer', reseau: 'réseau ping dns wifi internet carte', vent: 'ventilateurs températures chaleur', radeon: 'pilote graphique gpu amd nvidia driver', demarrage: 'démarrage programmes lancement windows', fps: 'fps boost priorité avancé', analyse: 'après la partie bilan résumé', scan: 'analyse du PC diagnostic vérifier', bios: 'bios resizable bar xmp ram', graph: 'graphismes qualité preset réglages jeu', sante: 'santé disques ssd usure', freeze: 'micro freezes saccades blocages', overlay: 'overlay compteur fps affichage', histo: 'historique changements annuler', sauv: 'sauvegarde partage export code', maj: 'mises à jour version nouveautés', infos: 'paramètres compte noyau diagnostic' };
+const norm = t => String(t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const RCT = () => { try { return JSON.parse(localStorage.getItem('vbRecent') || '[]'); } catch { return []; } };
+const RCT_ADD = id => { try { localStorage.setItem('vbRecent', JSON.stringify([id, ...RCT().filter(x => x !== id)].slice(0, 5))); } catch {} };
+const ICO = { page: sv('<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'), act: sv('<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>'), jeu: sv('<path d="M7 4l13 8-13 8z"/>'), reg: sv('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>') };
+async function recherche() {
   ferme(); const o = document.createElement('div'); o.id = 'kb';
-  const tout = [...DOCK.filter(x => x !== '|' && x[0] !== 'plus').map(x => [x[0], x[1]]), ['fps', 'FPS boost'], ['analyse', 'Après la partie'], ['scan', 'Analyse du PC'], ['jeux', 'Mes jeux (détails)'], ...LIEN().flatMap(g => g.it.map(n => [n[0], n[1]])), ['dashFull', 'Tableau de bord complet'], ['__rst', 'Tout remettre comme avant'], ['__opt', 'Optimiser mon PC']];
-  o.innerHTML = '<div><input placeholder="Chercher un réglage, une page…" autofocus><ul></ul></div>';
+  const pages = [...DOCK.filter(x => x !== '|' && x[0] !== 'plus').map(x => [x[0], x[1]]), ['fps', 'FPS boost'], ['analyse', 'Après la partie'], ['scan', 'Analyse du PC'], ['jeux', 'Mes jeux (détails)'], ...LIEN().flatMap(g => g.it.map(n => [n[0], n[1]])), ['dashFull', 'Tableau de bord complet']];
+  const vus = new Set(); let tout = pages.filter(x => !vus.has(x[0]) && vus.add(x[0])).map(x => ({ id: 'p:' + x[0], g: 'Pages', t: x[1], k: MOTS[x[0]] || '', ic: 'page', run: () => go(x[0]) }));
+  const act = (id, t, k, run) => tout.push({ id: 'a:' + id, g: 'Actions', t, k, ic: 'act', run });
+  act('opt', 'Optimiser mon PC', 'optimiser tout appliquer accélérer', () => { go('dash'); setTimeout(() => { const b = $('#v2opt'); if (b) b.click(); }, 450); });
+  act('rst', 'Tout remettre comme avant', 'annuler restaurer reset défaut', () => { plus(); const a = document.querySelector('#pl [data-x=rst]'); if (a) a.click(); });
+  act('rec', 'Appliquer le recommandé Windows', 'recommandé réglages windows', () => { go('smart'); });
+  act('og', 'Activer / désactiver OPTI JEUX', 'opti jeux gouverneur interrupteur', async () => { const g = await api('gouvEtat'); await api('fpsSet', { gouv: !g.on }); ok('OPTI JEUX ' + (g.on ? 'désactivé' : 'activé')); if (PAGE === 'opti') go('opti'); });
+  act('fm', 'Activer / désactiver la mesure de FPS', 'mesurer fps suivi parties preuve', async () => { const g = await api('gouvEtat'); await api('fpsSet', { suivi: !g.suivi }); ok('Mesure des FPS ' + (g.suivi ? 'désactivée' : 'activée')); if (PAGE === 'opti') go('opti'); });
+  act('st', 'Activer / désactiver le mode strict', 'strict sévère calmer plus', async () => { const g = await api('gouvEtat'); await api('fpsSet', { strict: !g.strict }); ok('Mode strict ' + (g.strict ? 'désactivé' : 'activé') + ' (prochaine partie)'); if (PAGE === 'opti') go('opti'); });
+  o.innerHTML = '<div><div class="kbi"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input placeholder="Chercher une page, un réglage, un jeu, une action…" spellcheck="false"><kbd>Échap</kbd></div><ul></ul><div class="kbf"><span>↑ ↓ naviguer</span><span>↵ ouvrir</span><span>Ctrl K</span></div></div>';
   const inp = o.querySelector('input'), ul = o.querySelector('ul'); let sel = 0, liste = [];
-  const norm = s => String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-  const maj = () => { const q = norm(inp.value.trim()); liste = tout.filter(x => !q || norm(x[1] + ' ' + (MOTS[x[0]] || '')).includes(q)).slice(0, 9); sel = Math.min(sel, Math.max(liste.length - 1, 0));
-    ul.innerHTML = liste.map((x, i) => `<li class="${i === sel ? 's' : ''}" data-i="${i}">${E(x[1])}<small>${x[0].startsWith('__') ? 'action' : 'page'}</small></li>`).join('') || '<li><small>Rien trouvé</small></li>'; };
-  const va = x => { ferme(); if (x[0] === '__rst') { plus(); const a = document.querySelector('#pl [data-x=rst]'); if (a) a.click(); } else if (x[0] === '__opt') { go('dash'); setTimeout(() => { const b = $('#v2opt'); if (b) b.click(); }, 400); } else go(x[0]); };
+  const hl = (t, q) => { const i = q ? norm(t).indexOf(q) : -1; return i < 0 ? E(t) : E(t.slice(0, i)) + '<mark>' + E(t.slice(i, i + q.length)) + '</mark>' + E(t.slice(i + q.length)); };
+  const score = (x, q) => { const T = norm(x.t), K = norm(x.k), W = q.split(/\s+/).filter(Boolean); let sc = 0; for (const w of W) { if (T.startsWith(w)) sc += 4; else if (T.includes(' ' + w)) sc += 3; else if (T.includes(w)) sc += 2; else if (K.includes(w)) sc += 1; else return 0; } return sc; };
+  const maj = () => { const q = norm(inp.value.trim()); let r;
+    if (!q) { const rc = RCT().map(id => tout.find(x => x.id === id)).filter(Boolean); r = [...rc.map(x => ({ ...x, g: 'Récent' })), ...tout.filter(x => !rc.includes(x) && ['p:opti', 'a:opt', 'p:preuve', 'p:lat', 'p:jouer'].includes(x.id)).map(x => ({ ...x, g: 'Suggestions' }))]; }
+    else r = tout.map(x => [x, score(x, q)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]).slice(0, 10);
+    liste = r; sel = Math.min(sel, Math.max(r.length - 1, 0)); let last = '';
+    ul.innerHTML = r.map((x, i) => { const h = q ? '' : (x.g !== last ? `<li class="gh">${x.g}</li>` : ''); last = x.g; return h + `<li class="${i === sel ? 's' : ''}" data-i="${i}"><i class="ki">${ICO[x.ic]}</i><span>${hl(x.t, q)}</span><small>${q ? x.g : ''}</small></li>`; }).join('') || `<li class="vide">Rien trouvé pour « ${E(inp.value)} »</li>`;
+    const s = ul.querySelector('li.s'); if (s) s.scrollIntoView({ block: 'nearest' }); };
+  const va = x => { ferme(); RCT_ADD(x.id); x.run(); };
   inp.oninput = () => { sel = 0; maj(); };
   inp.onkeydown = e => { if (e.key === 'ArrowDown') { sel = Math.min(sel + 1, liste.length - 1); maj(); e.preventDefault(); } else if (e.key === 'ArrowUp') { sel = Math.max(sel - 1, 0); maj(); e.preventDefault(); } else if (e.key === 'Enter' && liste[sel]) va(liste[sel]); else if (e.key === 'Escape') ferme(); };
   ul.onclick = e => { const l = e.target.closest('li[data-i]'); if (l) va(liste[Number(l.dataset.i)]); };
+  ul.onmousemove = e => { const l = e.target.closest('li[data-i]'); if (l && Number(l.dataset.i) !== sel) { sel = Number(l.dataset.i); ul.querySelectorAll('li.s').forEach(z => z.classList.remove('s')); l.classList.add('s'); } };
   o.onclick = e => { if (e.target === o) ferme(); };
   document.body.appendChild(o); maj(); inp.focus();
+  // jeux détectés + réglages Windows : ajoutés dès qu'ils sont lus (la recherche marche déjà sans eux)
+  try { const [ji, et] = await Promise.all([api('jeuxInfo').catch(() => []), api('etat').catch(() => null)]);
+    for (const j of ji || []) if (j.detecte && j.lancer) tout.push({ id: 'j:' + j.nom, g: 'Jeux', t: 'Lancer ' + j.nom + ' optimisé', k: 'jouer jeu ' + j.nom, ic: 'jeu', run: async () => { if (await modal('Lancer ' + j.nom + ' en mode optimisé', '<p>VB OPTI applique tes réglages de performance, puis lance le jeu. Tout est remis à la fermeture.</p>', 'Lancer')) { const r = await api('modePartie', j.nom); modal('Mode partie', `<p>${r ? 'Jeu lancé. Bonne partie !' : 'Lancement impossible (jeu introuvable).'}</p>`, 'OK', ''); } } });
+    for (const c of (et && et.checks) || []) tout.push({ id: 'r:' + c.l, g: 'Réglages', t: c.l, k: 'réglage windows ' + (c.ok ? 'appliqué' : 'à régler'), ic: 'reg', run: () => go('smart') });
+    maj(); } catch {}
 }
 document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); document.getElementById('kb') ? ferme() : recherche(); } else if (e.key === 'Escape') ferme(); });
 
@@ -101,9 +124,9 @@ P.preuve = async () => {
   else { const avec = pa.filter(x => x.gouv), tot = avec.reduce((a, x) => a + (x.calmes || 0), 0);
     bloc = `<div class="pv"><div class="av"><small>PARTIES SUIVIES</small><div class="bg">${pa.length}</div><div class="rw"><div>AVEC OPTI JEUX<b>${avec.length}</b></div><div>SANS<b>${pa.length - avec.length}</b></div></div></div>
     <div class="ap"><small>OPTI JEUX A CALMÉ</small><div class="bg">${tot}</div><div class="rw"><div>PARTIES MESURÉES<b>${mes.length}</b></div></div></div></div>
-    <p class="mut" style="margin:-6px 4px 18px">Pour voir le avant/après : joue une partie avec OPTI JEUX activé et une autre sans (désactive-le dans la page OPTI JEUX), avec le suivi des parties activé. Les FPS sont mesurés par VB OPTI pendant la partie.</p>`; }
+    <p class="mut" style="margin:-6px 4px 18px">Aucune partie n\'a encore de FPS mesurés : joue une partie (au moins 2 min) avec « Mesurer mes FPS » activé dans OPTI JEUX. Pour le avant/après : joue une partie avec OPTI JEUX activé et une autre sans (désactive-le dans la page OPTI JEUX), avec le suivi des parties activé. Les FPS sont mesurés par VB OPTI pendant la partie.</p>`; }
   $('#page').innerHTML = head('Preuve', 'Preuve', 'Ce que VB OPTI a vraiment fait pendant tes parties.') + bloc + `
-  <div class="card nofold"><b>Tes dernières parties</b>${pa.length ? pa.map(x => `<div class="pj"><b>${E(x.jeu)}</b><span>${new Date(x.debut).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' })} · ${dur(x)}</span><span>${x.fps ? Math.round(x.fps) + ' FPS · low ' + Math.round(x.low) : 'FPS non mesurés'}</span><span>${x.gouv ? 'OPTI JEUX actif' + (x.calmes ? ' · ' + x.calmes + ' calmé(s)' : '') : 'sans OPTI JEUX'}</span></div>`).join('') : '<p class="mut">Pas encore de partie suivie. Active le suivi dans FPS boost puis lance un jeu.</p>'}</div>`;
+  <div class="card nofold"><b>Tes dernières parties</b>${pa.length ? pa.map(x => `<div class="pj"><b>${E(x.jeu)}</b><span>${new Date(x.debut).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' })} · ${dur(x)}</span><span>${x.fps ? Math.round(x.fps) + ' FPS · low ' + Math.round(x.low) : (x.mi ? E(x.mi) : 'FPS non mesurés (ancienne version)')}</span><span>${x.gouv ? 'OPTI JEUX actif' + (x.calmes ? ' · ' + x.calmes + ' calmé(s)' : '') : 'sans OPTI JEUX'}</span></div>`).join('') : '<p class="mut">Pas encore de partie suivie. Active le suivi dans FPS boost puis lance un jeu.</p>'}</div>`;
 };
 
 // ---- Jouer : une carte par jeu, un bouton pour lancer optimisé
@@ -128,12 +151,13 @@ P.opti = async () => {
   const g = await api('gouvEtat'), E2 = E, liste = g.actif ? g.calmes : (g.dern ? g.dern.calmes : []), mx = Math.max(10, ...liste.map(x => x.r === 'disque' ? x.mb : x.cpu));
   const etat = g.actif ? 'En marche' : g.on ? 'Prêt' : 'Désactivé', sous = g.actif ? E2(g.jeu || 'Partie en cours') : g.on ? 'Se lance tout seul avec ton jeu' : 'Active-le ci-dessous';
   const nbSj = Object.values(g.strictJeu || {}).filter(Boolean).length;
+  const t0 = g.actif ? g.debut : g.dern && g.dern.debut, t1 = g.actif ? Date.now() : g.dern && g.dern.fin, tl = !!(t0 && t1 && t1 > t0 && liste.length && liste.every(x => x.t));
   const jeuN = g.actif ? (g.jeu || 'ta partie') : (g.dern && g.dern.jeu) || '', dur = g.dern && g.dern.debut && g.dern.fin ? Math.max(1, Math.round((g.dern.fin - g.dern.debut) / 60000)) : 0;
-  const sub = liste.length ? 'Ce qui a été calmé pendant ta partie' + (jeuN ? ' de ' + E2(jeuN) : '') + '.' : g.on ? 'Se lance tout seul avec ton jeu. Rien à régler.' : 'Active OPTI JEUX ci-dessous.';
+  const sub = liste.length ? 'Ce qui a été calmé pendant ta partie' + (jeuN ? ' de ' + E2(jeuN) : '') + (tl ? ', au fil du temps.' : '.') : g.on ? 'Se lance tout seul avec ton jeu. Rien à régler.' : 'Active OPTI JEUX ci-dessous.';
   const fant = ['Navigateur', 'Synchronisation', 'Mise à jour Windows', 'Discord'];
   $('#page').innerHTML = `  <div class="ojhd"><h1>OPTI JEUX</h1><p>${sub}</p></div>
   <section class="ojc"><div class="ojl">${liste.length ? 'Calmé pendant la partie' + (dur ? ' · ' + dur + ' min' : '') : 'Aperçu'}${g.gain ? `<b>~${g.gain} % de CPU rendu au jeu</b>` : ''}</div>
-    ${liste.length ? liste.map(x => `<div class="lane"><span>${E2(x.n)}</span><div class="bar2"><i style="width:${Math.max(6, Math.round((x.r === 'disque' ? x.mb : x.cpu) / mx * 100))}%"></i></div><em>${x.r === 'disque' ? x.mb + ' Mo/s' : x.cpu + ' % CPU'}</em></div>`).join('')
+    ${liste.length ? liste.map(x => { const bw = tl ? `margin-left:${Math.min(97, Math.max(0, (x.t - t0) / (t1 - t0) * 100)).toFixed(1)}%;width:${Math.max(3, Math.min(100, ((x.fin || t1) - x.t) / (t1 - t0) * 100)).toFixed(1)}%` : `width:${Math.max(6, Math.round((x.r === 'disque' ? x.mb : x.cpu) / mx * 100))}%`; return `<div class="lane"><span>${E2(x.n)}</span><div class="bar2"><i style="${bw}"></i></div><em>${x.r === 'disque' ? x.mb + ' Mo/s' : x.cpu + ' % CPU'}</em></div>`; }).join('')
     : fant.map(n => `<div class="lane ghost"><span>${n}</span><div class="bar2"></div><em></em></div>`).join('') + '<p class="mut" style="margin:14px 0 0">' + (g.dern ? 'Rien n\'a eu besoin d\'être calmé pendant la dernière partie.' : 'Après ta première partie, les programmes calmés apparaissent ici.') + '</p>'}</section>
   <div class="ojg2"><div class="card nofold"><small class="mut">RÉGLAGES</small>
     <label class="sw2"><span>OPTI JEUX</span><input type="checkbox" id="og" ${g.on ? 'checked' : ''}></label>
@@ -159,6 +183,21 @@ for (const tabs of Object.values(GROUPES)) for (const [k] of tabs) { const f = P
   P[k] = async function () { await f.apply(this, arguments); const pg = document.getElementById('page'); if (!pg || PAGE !== k) return;
     pg.insertAdjacentHTML('afterbegin', `<div class="tabsw"><div class="tabs2">${tabs.map(t => `<a data-t="${t[0]}" class="${t[0] === k ? 'on' : ''}">${t[1]}</a>`).join('')}</div></div>`);
     pg.querySelectorAll('.tabs2 a').forEach(a => a.onclick = () => { if (a.dataset.t !== k) go(a.dataset.t); }); }; }
+
+
+// ---- Nettoyage : un gros chiffre « à libérer »
+const temp1 = P.temp; P.temp = async function () { await temp1.apply(this, arguments); const pg = document.getElementById('page'); if (!pg || PAGE !== 'temp') return;
+  const tp = pg.querySelector(':scope > .top'); if (!tp) return; tp.insertAdjacentHTML('afterend', '<div class="bigh"><small>À LIBÉRER</small><b id="hnet">…</b><span id="hnm">Calcul en cours</span></div>');
+  const val = t => { const m = String(t).match(/([\d.,]+)\s*(Go|Mo|Ko)/i); if (!m) return 0; const v = parseFloat(m[1].replace(',', '.')) || 0, u = m[2].toLowerCase(); return u === 'go' ? v * 1024 : u === 'mo' ? v : v / 1024; };
+  for (let i = 0; i < 40; i++) { await new Promise(r => setTimeout(r, 300)); if (PAGE !== 'temp') return; const es = [...pg.querySelectorAll('[id^=n_]')]; if (es.length && es.every(e => e.textContent.trim() !== '…')) { const mo = es.reduce((a, e) => a + val(e.textContent), 0), h = document.getElementById('hnet'); if (!h) return;
+      h.textContent = mo >= 1024 ? (mo / 1024).toFixed(1) + ' Go' : Math.round(mo) + ' Mo'; document.getElementById('hnm').textContent = mo < 50 ? 'Rien d\'important à nettoyer.' : 'Coche ce que tu veux garder, puis Nettoyer. Jamais tes documents.'; return; } } };
+
+// ---- Réseau : le ping en grand, mesuré tout de suite
+const res1 = P.reseau; P.reseau = async function () { await res1.apply(this, arguments); const pg = document.getElementById('page'); if (!pg || PAGE !== 'reseau') return;
+  const tp = pg.querySelector(':scope > .top'); if (!tp) return; tp.insertAdjacentHTML('afterend', '<div class="bigh"><small>PING</small><b id="hpg">…</b><span id="hpv">Mesure en cours</span><button class="b2" id="hrt">Retester</button></div>');
+  const mesure = async () => { const h = document.getElementById('hpg'), v = document.getElementById('hpv'); if (!h) return; h.textContent = '…'; v.textContent = 'Mesure en cours'; let m = null; try { m = await api('ping'); } catch {} if (!document.getElementById('hpg')) return;
+    if (typeof m !== 'number') { h.textContent = '—'; v.textContent = 'Pas de réponse : vérifie ta connexion.'; return; } m = Math.round(m); h.textContent = m + ' ms'; h.style.color = m <= 40 ? '#6ee7a0' : m <= 80 ? '#ffb86b' : '#ff7a7a'; v.textContent = m <= 20 ? 'Excellent pour jouer.' : m <= 40 ? 'Très bon.' : m <= 80 ? 'Correct.' : 'Élevé : essaie un câble ou un autre DNS plus bas.'; };
+  const bt = document.getElementById('hrt'); if (bt) bt.onclick = mesure; mesure(); };
 
 // ---- Windows et Latence : explications repliées, seul l'essentiel reste visible
 const lat0 = P.lat; P.lat = async function () { await lat0.apply(this, arguments); const pg = document.getElementById('page'); if (!pg || PAGE !== 'lat') return;

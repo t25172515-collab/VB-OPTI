@@ -66,7 +66,7 @@ const jeuEnCours = async () => { const n = await tasklist(); for (const g of GAM
 function ovAppliquer(c, show) {
   const n = Object.values(c.champs).filter(Boolean).length;
   if (!c.actif || !n) { if (ov && !ov.isDestroyed()) ov.hide(); return; }
-  const w = 190, h = 14 + n * 22, wa = screen.getPrimaryDisplay().workArea, mg = 12;
+  const w = 560, h = 112, wa = screen.getPrimaryDisplay().workArea, mg = 12;
   const b = { width: w, height: h, x: c.pos.endsWith('d') ? wa.x + wa.width - w - mg : wa.x + mg, y: c.pos.startsWith('b') ? wa.y + wa.height - h - mg : wa.y + mg };
   if (!ov || ov.isDestroyed()) {
     ov = new BrowserWindow({ ...b, frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, focusable: false, resizable: false, hasShadow: false, show: false, webPreferences: { preload: path.join(__dirname, 'overlay-preload.js'), contextIsolation: true } });
@@ -76,20 +76,39 @@ function ovAppliquer(c, show) {
 }
 const pingTcp = (h) => new Promise(r => { const t0 = process.hrtime.bigint(), s = require('net').connect({ host: h, port: 443, timeout: 1500 }); const fin = (v) => { try { s.destroy(); } catch {} r(v); };
   s.once('connect', () => fin(Math.max(1, Math.round(Number(process.hrtime.bigint() - t0) / 1e6)))); s.once('timeout', () => fin(null)); s.once('error', () => fin(null)); });
+let nv = null, nvProc = null, nvAt = 0, sam = { jeu: null, v: [], lo: [] }, samBusy = false;
+function nvStop() { if (nv) { try { nv.stop().catch(() => {}); } catch {} } nv = null; nvProc = null; }
+async function nvEnsure(proc) { if (nv && nvProc === proc) return; nvStop(); nvProc = proc; nvAt = Date.now(); nv = await core.fps(proc).catch(() => null); } // FPS natifs (vbcore) ; PresentMon seulement en secours
+// Mesure des FPS pendant un jeu : pour l'overlay ET pour la page Preuve (même si l'overlay est éteint)
+async function fpsTick() {
+  if (samBusy) return; samBusy = true;
+  try {
+    const c = ovCfg(), f = API.fpsGet(), ovOn = c.actif && c.champs.fps && API.proOk(), jeu = await jeuEnCours();
+    if (!jeu || !(f.suivi || ovOn)) { pmStop(); nvStop(); return; }
+    if (sam.jeu !== jeu.nom) sam = { jeu: jeu.nom, v: [], lo: [], t: Date.now() };
+    await nvEnsure(jeu.proc); const L = nv && nv.live;
+    if (L) { pmStop(); sam.v.push(L.fps); if (L.low > 0) sam.lo.push(L.low); sam.src = 'natif'; }
+    else if (Date.now() - nvAt > 10000 && pmExe()) { pmStart(jeu.proc, jeu.procs); if (Date.now() - pmAt < 2500 && pmFps) { sam.v.push(pmFps); sam.src = 'PresentMon'; } }
+    if (sam.v.length > 20000) sam.v.splice(0, 5000);
+  } catch (e) { journal.ecrire('Mesure FPS : ' + e); } finally { samBusy = false; }
+}
+API.fpsEchant = () => { const v = sam.v.filter(x => x > 0); if (v.length < 20) return null; const s = [...v].sort((x, y) => x - y); return { fps: Math.round(v.reduce((x, y) => x + y, 0) / v.length * 10) / 10, low: Math.round(s[Math.floor(s.length * 0.01)]), pics: 0, n: v.length, src: sam.src || '?' }; };
+API.fpsEchantRaz = () => { sam = { jeu: null, v: [], lo: [] }; };
 async function ovTick() {
   if (ovBusy) return; ovBusy = true;
   try {
     const c = ovCfg();
-    if (!API.proOk()) { if (ov && !ov.isDestroyed()) ov.hide(); pmStop(); return; }
-    if (!c.actif || !Object.values(c.champs).some(Boolean)) { if (ov && !ov.isDestroyed()) ov.hide(); pmStop(); return; }
+    if (!API.proOk()) { if (ov && !ov.isDestroyed()) ov.hide(); return; }
+    if (!c.actif || !Object.values(c.champs).some(Boolean)) { if (ov && !ov.isDestroyed()) ov.hide(); return; }
     const jeu = await jeuEnCours();
-    if (c.auto && !jeu) { if (ov && !ov.isDestroyed()) ov.hide(); pmStop(); return; }
+    if (c.auto && !jeu) { if (ov && !ov.isDestroyed()) ov.hide(); return; }
     ovAppliquer(c, true);
-    if (jeu && c.champs.fps) pmStart(jeu.proc, jeu.procs); else pmStop();
+    const L = jeu && c.champs.fps && nv ? nv.live : null;
     if (c.champs.gpu && Date.now() - gpuT > (global.VB_JEU ? 30000 : 3000)) { gpuT = Date.now(); ps(GPU_CMD).then(r => { gpuV = r.out === '' ? null : Number(r.out); }); }
     if (c.champs.ping && Date.now() - pingT > 5000) { pingT = Date.now(); pingTcp(c.hote).then(v => { pingV = v; }); } // ping sans lancer de programme (connexion TCP), pour ne pas gêner le jeu
     const [l, m] = await Promise.all([si.currentLoad(), si.mem()]);
-    if (ov && !ov.isDestroyed()) ov.webContents.send('ov', { fps: Date.now() - pmAt < 2500 ? pmFps : null, cpu: Math.round(l.currentLoad), gpu: gpuV, ram: Math.round(m.active / m.total * 100), ping: pingV, t: new Date().toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }), champs: c.champs, op: c.opacite });
+    let og = null; try { const ge = API.gouvEtat && API.gouvEtat(); if (ge && ge.actif) og = { n: ge.nCalmes || 0, dern: ge.derCalme || null }; } catch {}
+    if (ov && !ov.isDestroyed()) ov.webContents.send('ov', { fps: L ? L.fps : (Date.now() - pmAt < 2500 ? pmFps : null), low: L ? L.low : null, cpu: Math.round(l.currentLoad), gpu: gpuV, ram: Math.round(m.active / m.total * 100), ping: pingV, t: new Date().toLocaleTimeString('fr-BE', { hour: '2-digit', minute: '2-digit' }), champs: c.champs, op: c.opacite, droite: c.pos.endsWith('d'), og });
   } catch (e) { journal.ecrire('Overlay : ' + e); } finally { ovBusy = false; }
 }
 let dem = { t: 0, n: null }; // nombre de programmes au démarrage : mesuré en arrière-plan (ne ralentit pas le tableau de bord)
@@ -433,7 +452,7 @@ setTimeout(demCount, 5000);
 API.jsErreur = (t) => { journal.ecrire('Interface : ' + String(t).slice(0, 600)); return true; };
 const LENT = {}; // appels lents (plus de 600 ms) : sert à repérer ce qu'il faut encore accélérer, visible dans le rapport de diagnostic
 ipcMain.handle('api', async (e, n, a) => { const t0 = Date.now(); try { const r = await API[n](a); const d = Date.now() - t0; if (d > 600 && !/test|bench|scan|nettoy|clean|optim|vitesse|disque|maj|accesConnecter|admin|reparer|appliquer|restaurer|corriger|latence|qos|rapport|exporter|importer|ping/i.test(n)) { const o = LENT[n] || (LENT[n] = { n: 0, max: 0, tot: 0 }); o.n++; o.tot += d; o.max = Math.max(o.max, d); } return r; } catch (err) { journal.ecrire(`API ${n} : ${(err && err.stack) || err}`); throw err; } });
-app.on('will-quit', () => { globalShortcut.unregisterAll(); pmStop(); });
+app.on('will-quit', () => { globalShortcut.unregisterAll(); pmStop(); nvStop(); });
 let nettoye = false; // à la fermeture : remet les réglages du mode sans délai / FPS boost
 app.on('before-quit', async (e) => { if (nettoye) return; e.preventDefault(); nettoye = true; try { await API.finJeu(); } catch {} app.quit(); });
 // Après une mise à jour : l'ancien installeur téléchargé n'est plus utile, on le supprime (seulement le fichier VB-OPTI-Setup*.exe de notre dossier)
@@ -503,7 +522,7 @@ app.whenReady().then(() => {
       setTimeout(() => tour(essais), delai); };
     setTimeout(() => tour(0), 25000);
   }
-  setInterval(ovTick, 1500); ovAppliquer(ovCfg(), false);
+  setInterval(ovTick, 1500); setInterval(fpsTick, 1500); ovAppliquer(ovCfg(), false);
   // Préchauffage : on lit les réglages et les icônes pendant que la fenêtre s'ouvre, pour que le tableau de bord soit prêt tout de suite
   R.etatComplet(true).catch(() => {}); try { bibli(); } catch {} if (API.biosCache) API.biosCache(); adapte(); setTimeout(() => API.jeuxIcones().catch(() => {}), 6000); // les icônes (recherche dans les dossiers de jeux) après l'ouverture, pas pendant
   journal.ecrire(`Démarrage VB OPTI ${app.getVersion()} · Electron ${process.versions.electron} · Windows ${os.release()}`);

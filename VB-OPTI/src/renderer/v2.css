@@ -159,3 +159,18 @@ html.v2 #page .card:hover{border-color:#262632}
 html.v2 #page>.sub{max-width:1080px;margin:-18px auto 26px}
 html.v2 #page .gj{margin-top:18px}
 #page>.sub{display:none!important}
+/* Recherche : palette */
+#kb>div{margin-top:11vh!important;width:min(620px,92vw)!important;padding:0!important;overflow:hidden;border-radius:22px!important;background:#0d0d12!important;border:1px solid #23232e!important}
+.kbi{display:flex;align-items:center;gap:12px;padding:0 18px;border-bottom:1px solid #1a1a22}.kbi svg{width:19px;height:19px;stroke:#6d6d78;fill:none;stroke-width:2;flex:none}
+#kb .kbi input{border:0!important;background:transparent!important;padding:19px 0!important;font-size:16px!important;border-radius:0!important}.kbi kbd{font:inherit;font-size:11px;color:#5d5d68;border:1px solid #23232c;border-radius:7px;padding:2px 7px}
+#kb ul{margin:0!important;padding:8px!important;max-height:52vh!important}
+#kb li{align-items:center;gap:12px;justify-content:flex-start!important}#kb li span{flex:1}#kb li small{font-size:11px;color:#5d5d68}
+#kb li.gh{padding:12px 12px 4px;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:#5d5d68;cursor:default;background:none!important}
+#kb li.vide{color:#6d6d78;cursor:default;justify-content:center!important}
+#kb li.s{background:#1a1a24!important;color:#fff}#kb mark{background:none;color:#a99bff;font-weight:700}
+.ki{flex:none;width:30px;height:30px;border-radius:9px;background:#15151c;display:grid;place-items:center}.ki svg{width:15px;height:15px;stroke:#9a9aa6;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}#kb li.s .ki{background:#2a2450}#kb li.s .ki svg{stroke:#c9c0ff}
+.kbf{display:flex;gap:18px;padding:10px 18px;border-top:1px solid #1a1a22;font-size:11px;color:#5d5d68}.kbf span:last-child{margin-left:auto}
+.ojs{background:#101016!important;border:1px solid #1f1f29!important}.ojs:hover{border-color:#3a3a55!important;box-shadow:0 0 0 4px #8c7dff14}
+#kb .kbi input,#kb .kbi input:focus{outline:0!important;box-shadow:none!important;border:0!important;background:transparent!important;width:100%}
+.bigh{display:flex;flex-direction:column;align-items:flex-start;gap:4px;margin:0 0 26px}.bigh small{font-size:11px;letter-spacing:.14em;color:#6d6d78}
+.bigh b{font:400 clamp(48px,8vw,84px) 'Archivo Black',Inter,sans-serif;line-height:1;letter-spacing:-.02em}.bigh span{color:#8b8b96;font-size:14px;font-weight:600}.bigh button{margin-top:10px}

@@ -735,9 +735,21 @@ static int fpsCmd(const std::vector<W>& a) {
     HANDLE sn = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (sn != INVALID_HANDLE_VALUE) { PROCESSENTRY32W pe; pe.dwSize = sizeof(pe);
       EnterCriticalSection(&g_fcs); if (Process32FirstW(sn, &pe)) do { if (g_fr.count(pe.th32ProcessID)) { W n = pe.szExeFile; for (auto& ch : n) ch = (wchar_t)towlower(ch); noms[pe.th32ProcessID] = n; } } while (Process32NextW(sn, &pe)); LeaveCriticalSection(&g_fcs); CloseHandle(sn); }
+    { // mesure en direct (pour l'overlay) : FPS sur ~3 s, 1 % low sur ~30 s
+      LARGE_INTEGER qn; QueryPerformanceCounter(&qn); ULONGLONG now = (ULONGLONG)qn.QuadPart; DWORD bp = 0; size_t bc = 0;
+      EnterCriticalSection(&g_fcs);
+      for (auto& kv : g_fr) { if (kv.second.size() < 10) continue; bool ok = nom.empty() || (noms.count(kv.first) && nomOk(noms[kv.first], nom)); if (ok && kv.second.size() > bc) { bc = kv.second.size(); bp = kv.first; } }
+      double lf = 0, ll = 0; bool has = false;
+      if (bp) { std::vector<ULONGLONG>& v = g_fr[bp]; size_t n3 = 0, st = v.size(); ULONGLONG t3 = now > 3 * (ULONGLONG)g_qf ? now - 3 * (ULONGLONG)g_qf : 0, t30 = now > 30 * (ULONGLONG)g_qf ? now - 30 * (ULONGLONG)g_qf : 0;
+        std::vector<double> d30; ULONGLONG first3 = 0, last3 = 0;
+        for (size_t i = st; i-- > 1;) { if (v[i] < t30) break; double ms = (double)(v[i] - v[i - 1]) * 1000.0 / (double)g_qf; if (ms > 0.2 && ms < 1000) d30.push_back(ms); if (v[i] >= t3) { n3++; if (!last3) last3 = v[i]; first3 = v[i]; } }
+        if (n3 >= 5 && last3 > first3) { lf = (double)(n3 - 1) * (double)g_qf / (double)(last3 - first3); has = true; }
+        if (d30.size() >= 30) { std::sort(d30.begin(), d30.end()); ll = 1000.0 / d30[(size_t)(d30.size() * 0.99)]; } }
+      LeaveCriticalSection(&g_fcs);
+      if (has) { char o[120]; snprintf(o, sizeof(o), "{\"a\":\"live\",\"fps\":%.0f,\"low\":%.0f}", lf, ll); out(o); } }
     DWORD av = 0; if (!PeekNamedPipe(in, nullptr, 0, nullptr, &av, nullptr)) break;
     if (av) { char b[256]; DWORD n = 0; if (!ReadFile(in, b, sizeof(b), &n, nullptr) || n == 0) break; }
-    Sleep(2000);
+    Sleep(1000);
   }
   fpsInit(P, sz); ControlTraceW(th, nullptr, P, EVENT_TRACE_CONTROL_STOP); WaitForSingleObject(thr, 5000); CloseTrace(ph);
   DWORD best = 0; size_t bn = 0; EnterCriticalSection(&g_fcs);
@@ -761,7 +773,7 @@ int main() {
   std::vector<W> a;
   for (int i = 2; i < argc; i++) a.push_back(av[i]);
   int r = 1;
-  if (c == L"ver") { out("vbcore 12"); r = 0; }
+  if (c == L"ver") { out("vbcore 13"); r = 0; }
   else if (c == L"procs") r = procs();
   else if (c == L"regget" && a.size() == 2) r = regget(a[0], a[1]);
   else if (c == L"regset" && a.size() == 3) r = regset(a[0], a[1], a[2]);

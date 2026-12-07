@@ -722,7 +722,7 @@ static int fpsCmd(const std::vector<W>& a) {
   fpsInit(P, sz); ControlTraceW(0, sess, P, EVENT_TRACE_CONTROL_STOP); // une ancienne session oubliée
   fpsInit(P, sz); TRACEHANDLE th = 0; ULONG r = StartTraceW(&th, sess, P);
   if (r != ERROR_SUCCESS) { out("{\"a\":\"err\",\"c\":" + std::to_string((unsigned long)r) + "}"); return 2; }
-  r = EnableTraceEx2(th, &G_DXGI, EVENT_CONTROL_CODE_ENABLE_PROVIDER, TRACE_LEVEL_VERBOSE, 0, 0, 0, nullptr);
+  r = EnableTraceEx2(th, &G_DXGI, EVENT_CONTROL_CODE_ENABLE_PROVIDER, TRACE_LEVEL_VERBOSE, 0xFFFFFFFFFFFFFFFFULL, 0, 0, nullptr);
   if (r != ERROR_SUCCESS) { out("{\"a\":\"err\",\"c\":" + std::to_string((unsigned long)r) + "}"); fpsInit(P, sz); ControlTraceW(th, nullptr, P, EVENT_TRACE_CONTROL_STOP); return 2; }
   EVENT_TRACE_LOGFILEW lf; memset(&lf, 0, sizeof(lf)); lf.LoggerName = (LPWSTR)sess;
   lf.ProcessTraceMode = PROCESS_TRACE_MODE_REAL_TIME | PROCESS_TRACE_MODE_EVENT_RECORD | PROCESS_TRACE_MODE_RAW_TIMESTAMP; lf.EventRecordCallback = fpsEv;

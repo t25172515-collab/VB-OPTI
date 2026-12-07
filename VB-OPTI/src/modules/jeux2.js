@@ -129,7 +129,9 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
       for (let essai = 0; essai < 2 && !buf; essai++) { // un deuxième essai si la connexion a coupé
         try {
           const r = await net.fetch(u, { headers: { 'User-Agent': 'VB-OPTI' } }); if (!r.ok) { if (essai) return { ok: false, t: 'Téléchargement refusé par GitHub (code ' + r.status + ').' }; continue; }
-          const b = Buffer.from(await r.arrayBuffer()); if (b.length < 1e6 || b.slice(0, 2).toString() !== 'MZ') { if (essai) return { ok: false, t: 'Le fichier téléchargé n\'est pas un installeur valide.' }; continue; }
+          const tot = Number(r.headers.get('content-length')) || 0, morceaux = []; let recu = 0, dernier = 0; const BW = require('electron').BrowserWindow, envoi = (fin) => { try { const w = BW.getAllWindows().find(x => !x.isDestroyed() && x.webContents && !/overlay/i.test(x.webContents.getURL())); if (w) w.webContents.send('dl', { nom: 'VB-OPTI-Setup.exe', recu, total: tot || recu + (fin ? 0 : 1e6), etat: fin ? 'terminé' : 'en cours' }); } catch {} };
+          if (r.body && r.body.getReader) { const lec = r.body.getReader(); for (;;) { const { done, value } = await lec.read(); if (done) break; morceaux.push(Buffer.from(value)); recu += value.length; if (Date.now() - dernier > 120) { dernier = Date.now(); envoi(false); } } } else { morceaux.push(Buffer.from(await r.arrayBuffer())); recu = morceaux[0].length; }
+          envoi(true); const b = Buffer.concat(morceaux); // la barre de l'écran de mise à jour avance pour de vrai (avant : aucun signal pendant le téléchargement) if (b.length < 1e6 || b.slice(0, 2).toString() !== 'MZ') { if (essai) return { ok: false, t: 'Le fichier téléchargé n\'est pas un installeur valide.' }; continue; }
           buf = b;
         } catch { if (essai) return { ok: false, t: 'Pas de connexion à Internet, ou GitHub est inaccessible.' }; await new Promise(r => setTimeout(r, 1500)); }
       }

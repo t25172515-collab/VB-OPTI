@@ -32,13 +32,16 @@ let compteC = null, pmInfo = '', ov = null, ovBusy = false, gpuV = null, gpuT = 
 const GPU_CMD = "$c=(Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -EA SilentlyContinue).CounterSamples;if($c){$m=0;foreach($g in ($c|Group-Object {if($_.InstanceName -match 'engtype_(\\w+)'){$Matches[1]}else{'x'}})){$v=($g.Group|Measure-Object CookedValue -Sum).Sum;if($v -gt $m){$m=$v}};[int][math]::Min(100,$m)}";
 const pmExe = () => { const d = path.join(app.getPath('userData'), 'PresentMon'); try { const f = fs.readdirSync(d).find(x => /^presentmon.*\.exe$/i.test(x)); return f ? path.join(d, f) : null; } catch { return null; } };
 function pmStop() { if (pm) { try { pm.kill(); } catch {} } pm = null; pmProc = null; pmFps = null; }
+let pmN = 0;
+// Sessions de suivi Windows oubliées (anciennes fermetures brutales) : elles bloquent les nouvelles et Windows n'en accepte que 64
+const etwNettoie = () => new Promise(r => exec('logman query -ets', { windowsHide: true, timeout: 15000 }, (e, o) => { const noms = [...String(o || '').matchAll(/^(VBOPTI_\w+)/gm)].map(m => m[1]); let k = 0; const suite = () => { if (k >= noms.length) { if (noms.length) journal.ecrire('Sessions de suivi oubliées nettoyées : ' + noms.length); return r(); } exec('logman stop ' + noms[k++] + ' -ets', { windowsHide: true, timeout: 8000 }, suite); }; suite(); }));
 function pmStart(proc, procs) { // FPS via PresentMon (outil externe optionnel, lecture des événements Windows, sans toucher au jeu)
   if (pm && pmProc === proc) return; pmStop(); const exe = pmExe(); if (!exe) { pmInfo = 'PresentMon introuvable dans son dossier.'; return; } pmProc = proc;
   const noms = [...new Set(procs && procs.length ? procs : [proc])].slice(0, 4), bas = noms.map(n => n.toLowerCase()), t0 = Date.now(), cle = Symbol();
   pmInfo = 'Lancé sur ' + noms.join(', ') + ' : en attente des images…';
   // mode : 'f2' (filtré, options --), 'f1' (filtré, options -), 'tous' (sans filtre : on garde le jeu reconnu ou l'appli la plus fluide)
   const lancer = (mode) => {
-    const nb = mode !== 'f1' ? '--' : '-', args = mode === 'tous' ? [nb + 'output_stdout', nb + 'stop_existing_session', nb + 'session_name', 'VBOPTI_PM_' + process.pid] : [...noms.flatMap(n => [nb + 'process_name', n]), nb + 'output_stdout', nb + 'stop_existing_session', nb + 'session_name', 'VBOPTI_PM_' + process.pid];
+    const nb = mode !== 'f1' ? '--' : '-', args = mode === 'tous' ? [nb + 'output_stdout', nb + 'stop_existing_session', nb + 'session_name', 'VBOPTI_PM_' + process.pid + '_' + (++pmN)] : [...noms.flatMap(n => [nb + 'process_name', n]), nb + 'output_stdout', nb + 'stop_existing_session', nb + 'session_name', 'VBOPTI_PM_' + process.pid + '_' + (++pmN)];
     const p = spawn(exe, args, { windowsHide: true });
     let buf = '', col = -1, app = -1, hdr = false, t = {}, recu = false;
     const IGN = /^(dwm|explorer|vb[- ]?opti|electron|searchhost|shellexperiencehost|startmenuexperiencehost|textinputhost|applicationframehost|msedgewebview2|presentmon.*)\.exe$/i;
@@ -542,6 +545,7 @@ API.verifEtat = () => store.get('verifDem') || null;
 API.verifLancer = async () => { await verifDemarrage(); return store.get('verifDem'); };
 setTimeout(verifDemarrage, 20000); setInterval(garde, 30 * 60 * 1000);
 app.whenReady().then(() => {
+  etwNettoie().catch(() => {});
   if (process.argv.includes('--restaurer-tout')) { // lancé par le désinstallateur, seulement si tu as répondu Oui
     setTimeout(() => app.exit(0), 90000); (async () => { try { await API.toutRemettre(); } catch {} app.exit(0); })(); return;
   }

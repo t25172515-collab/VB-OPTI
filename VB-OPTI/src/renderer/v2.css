@@ -177,12 +177,12 @@ html.v2 #page .gj{margin-top:18px}
 .jb{flex-wrap:wrap!important;gap:6px!important}.jb button{padding:7px 12px!important;font-size:12px!important;white-space:nowrap}
 /* Mise à jour V2 : style « cinéma », aux couleurs de l'appli (violet) */
 html.v2 #majov{background:#000;overflow:hidden;animation:v2fade .4s ease both}
-#majov .mjbg{position:absolute;inset:-40px;background:url(avatar.jpg) center/cover;filter:blur(46px) saturate(1.4) brightness(.42);transform:scale(1.2);animation:mjzoom 14s ease-in-out infinite alternate}
+#majov .mjbg{position:absolute;inset:-40px;background:url(avatar.jpg) center/cover;filter:blur(46px) saturate(1.4) brightness(.42);transform:scale(1.2)}
 @keyframes mjzoom{to{transform:scale(1.35) translateX(-30px)}}
 #majov::before{content:'';z-index:1;position:absolute;left:50%;top:-200px;width:760px;height:760px;margin-left:-380px;border-radius:50%;background:radial-gradient(closest-side,rgba(124,108,255,.38),transparent);pointer-events:none}
 #majov::after{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 40%,transparent 20%,#000 92%);pointer-events:none}
 .mj{position:relative;z-index:2;width:min(620px,90vw);display:flex;flex-direction:column;align-items:center;text-align:center}
-.mjav{position:relative;width:150px;height:150px;border-radius:34px;overflow:hidden;box-shadow:0 30px 80px #000,0 0 0 1px #ffffff22;animation:mjfl 4s ease-in-out infinite}
+.mjav{position:relative;width:150px;height:150px;border-radius:34px;overflow:hidden;box-shadow:0 30px 80px #000,0 0 0 1px #ffffff22}
 .mjav img{width:100%;height:100%;object-fit:cover;display:block}
 .mjav::after{content:'';position:absolute;inset:0;background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.35) 50%,transparent 65%);transform:translateX(-120%);animation:mjsh 3s ease-in-out infinite}
 @keyframes mjsh{60%,100%{transform:translateX(120%)}}@keyframes mjfl{50%{transform:translateY(-10px)}}
@@ -192,7 +192,7 @@ html.v2 #majov{background:#000;overflow:hidden;animation:v2fade .4s ease both}
 .mjb i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:99px;background:linear-gradient(90deg,#6a58f0,#9b8cff,#c9c0ff);box-shadow:0 0 30px rgba(140,125,255,.7);transition:width .5s cubic-bezier(.16,1,.3,1);overflow:hidden}
 .mjb i::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.5),transparent);transform:translateX(-100%);animation:mjlu 1.6s infinite}@keyframes mjlu{to{transform:translateX(100%)}}
 .mjb i.ind{width:38%!important;animation:mjind 1.3s cubic-bezier(.45,.05,.55,.95) infinite}@keyframes mjind{0%{transform:translateX(-110%)}100%{transform:translateX(270%)}}
-.mjp{display:flex;justify-content:space-between;align-items:baseline;width:100%;margin-top:12px;font-size:13px;color:#c9c9d3;min-height:26px}.mjp span:first-child{font:400 22px 'Archivo Black',Inter,sans-serif;color:#fff}
+.mjp{font-variant-numeric:tabular-nums;display:flex;justify-content:space-between;align-items:baseline;width:100%;margin-top:12px;font-size:13px;color:#c9c9d3;min-height:26px}.mjp span:first-child{font:400 22px 'Archivo Black',Inter,sans-serif;color:#fff}
 .mjst{list-style:none;display:flex;width:100%;padding:0;margin:34px 0 22px}
 .mjst li{flex:1;text-align:center;font-size:12px;color:#6f6f7a;position:relative;padding:22px 0 0;transition:color .4s}
 .mjst li::before{content:'';position:absolute;top:0;left:50%;margin-left:-8px;width:16px;height:16px;border-radius:50%;border:2px solid #4a4a56;background:#000;transition:.4s}
@@ -229,5 +229,3 @@ html.v2 details:not(.mn)>summary{padding-top:4px!important;padding-bottom:4px!im
 html.v2 details.mn>summary{padding:6px 12px!important;font-size:12px!important}
 html.v2 details.card{padding:12px 18px!important}
 
-/* 2.0.7 : le navigateur ne dessine que ce qui est visible à l'écran (pages longues plus fluides) */
-#page .card, #page .jc { content-visibility: auto; contain-intrinsic-size: auto 140px; }

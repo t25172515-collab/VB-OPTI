@@ -777,6 +777,39 @@ static int burnCmd(const std::vector<W>& a) {
   WaitForMultipleObjects(3, h, TRUE, (DWORD)(n + 5) * 1000); out("{\"a\":\"fin\"}"); return 0;
 }
 
+
+// mesure : « cpu ram gpu » en pourcent, sans PowerShell (remplace systeminformation et Get-Counter pendant le jeu). gpu = -1 si illisible.
+static ULONGLONG ft2u(const FILETIME& f) { return ((ULONGLONG)f.dwHighDateTime << 32) | f.dwLowDateTime; }
+static int mesureCmd(const std::vector<W>& a) {
+  bool avecGpu = a.empty() || a[0] != L"nogpu";
+  FILETIME i0, k0, u0, i1, k1, u1; GetSystemTimes(&i0, &k0, &u0);
+  PDH_HQUERY q = nullptr; PDH_HCOUNTER ct = nullptr; bool pdhOk = false;
+  if (avecGpu && PdhOpenQueryW(nullptr, 0, &q) == ERROR_SUCCESS) {
+    if (PdhAddEnglishCounterW(q, L"\\GPU Engine(*)\\Utilization Percentage", 0, &ct) == ERROR_SUCCESS) { PdhCollectQueryData(q); pdhOk = true; }
+  }
+  Sleep(400);
+  GetSystemTimes(&i1, &k1, &u1);
+  ULONGLONG idle = ft2u(i1) - ft2u(i0), tot = (ft2u(k1) - ft2u(k0)) + (ft2u(u1) - ft2u(u0)); // le noyau inclut le temps d'inactivité
+  int cpu = tot ? (int)(100.0 - 100.0 * (double)idle / (double)tot + 0.5) : 0; if (cpu < 0) cpu = 0; if (cpu > 100) cpu = 100;
+  MEMORYSTATUSEX ms; memset(&ms, 0, sizeof(ms)); ms.dwLength = sizeof(ms); GlobalMemoryStatusEx(&ms);
+  int ram = (int)ms.dwMemoryLoad;
+  int gpu = -1;
+  if (pdhOk && PdhCollectQueryData(q) == ERROR_SUCCESS) {
+    DWORD sz = 0, n = 0; PDH_STATUS s = PdhGetFormattedCounterArrayW(ct, PDH_FMT_DOUBLE, &sz, &n, nullptr);
+    if (s == PDH_MORE_DATA && sz) {
+      std::vector<char> b(sz); PDH_FMT_COUNTERVALUE_ITEM_W* it = (PDH_FMT_COUNTERVALUE_ITEM_W*)b.data();
+      if (PdhGetFormattedCounterArrayW(ct, PDH_FMT_DOUBLE, &sz, &n, it) == ERROR_SUCCESS) {
+        std::map<W, double> g; // somme par type de moteur (3D, copie, vidéo…) : on garde le plus chargé, comme le Gestionnaire des tâches
+        for (DWORD i = 0; i < n; i++) { W nm = it[i].szName ? it[i].szName : L""; size_t p = nm.find(L"engtype_"); W k = p == W::npos ? L"x" : nm.substr(p + 8); g[k] += it[i].FmtValue.doubleValue; }
+        double m = 0; for (auto& kv : g) if (kv.second > m) m = kv.second; if (m > 100) m = 100; gpu = (int)(m + 0.5);
+      }
+    }
+  }
+  if (q) PdhCloseQuery(q);
+  out(std::to_string(cpu) + " " + std::to_string(ram) + " " + std::to_string(gpu));
+  return 0;
+}
+
 int main() {
   int argc = 0;
   LPWSTR* av = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -785,8 +818,9 @@ int main() {
   std::vector<W> a;
   for (int i = 2; i < argc; i++) a.push_back(av[i]);
   int r = 1;
-  if (c == L"ver") { out("vbcore 14"); r = 0; }
+  if (c == L"ver") { out("vbcore 15"); r = 0; }
   else if (c == L"procs") r = procs();
+  else if (c == L"mesure") r = mesureCmd(a);
   else if (c == L"regget" && a.size() == 2) r = regget(a[0], a[1]);
   else if (c == L"regset" && a.size() == 3) r = regset(a[0], a[1], a[2]);
   else if (c == L"regdel" && a.size() == 2) r = regdel(a[0], a[1]);

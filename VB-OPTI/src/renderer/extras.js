@@ -166,7 +166,6 @@ P.vent = async () => {
   if ($('#vi')) $('#vi').onclick = async () => { if (!await modal('Installer le lecteur de capteurs ?', '<p>VB OPTI va télécharger <b>LibreHardwareMonitor</b> (programme libre) depuis GitHub, dans son propre dossier, uniquement pour lire les ventilateurs et les températures.</p>', 'Installer')) return;
     $('#vi').disabled = true; $('#vi').textContent = 'Téléchargement…'; const r = await api('ventInstaller'); if (r.ok) go('vent'); else { $('#vi').disabled = false; $('#vi').textContent = 'Installer le lecteur de capteurs'; ok(r.t); } };
 };
-P.overlay = () => $('#page').innerHTML = head('SURVEILLANCE', 'Overlay FPS', 'Les overlays coûtent un peu de FPS et peuvent causer des bugs.') + `<div class="card"><ul><li>Xbox Game Bar : coupée avec Game DVR (Smart Optimisation).</li><li>Discord : Paramètres > Superposition en jeu > désactiver.</li><li>Steam : clic droit sur le jeu > Propriétés > désactiver l'overlay.</li><li>GeForce Experience / Adrenalin : désactive les overlays de performance si tu n'en as pas besoin.</li></ul></div>`;
 P.packs = () => $('#page').innerHTML = head('OPTIMISATION', 'Packs graphiques', 'Conseils pour les packs graphiques (ENB, ReShade, packs de textures).') + `<div class="card"><ul><li>Un seul pack/ENB actif à la fois ; supprime proprement l'ancien avant d'en installer un autre.</li><li>Les effets lourds : bloom, occlusion ambiante, réflexions. Les baisser redonne des FPS.</li><li>Rendu trop clair/blanc : regarde d'abord l'exposition et le bloom dans le fichier de réglages du pack.</li><li>Sauvegarde le dossier du jeu avant toute installation.</li></ul></div>`;
 
 // --- Nettoyage poussé
@@ -225,9 +224,9 @@ P.infos = async () => {
   await infos1(); const p = await api('prefsGet'), TH = ['#4fd99a', '#ffffff', '#d4d4d4', '#9a9a9a', '#6ea8ff', '#b388ff', '#3ddc84', '#ff8a5c', '#ff5c8a'];
   $('#page').insertAdjacentHTML('beforeend', `<div class="card"><b>Outils et fiabilité</b>
   <p><label><input type="checkbox" data-p2="simu" ${p.simu ? 'checked' : ''}> Mode simulation (montre ce qui changerait, sans rien modifier)</label></p>
-  <p><label><input type="checkbox" data-p2="raccourci" ${p.raccourci ? 'checked' : ''}> Raccourcis globaux : Ctrl+Alt+V afficher/masquer VB OPTI · Ctrl+Alt+O afficher/retirer l'overlay</label></p>
+  <p><label><input type="checkbox" data-p2="raccourci" ${p.raccourci ? 'checked' : ''}> Raccourcis globaux : Ctrl+Alt+V afficher/masquer VB OPTI</label></p>
   <p>Couleur : ${TH.map(c => `<button class="sw" data-th="${c}" style="background:${c}"></button>`).join('')}</p>
-  <div class="row" style="justify-content:flex-start;flex-wrap:wrap"><button class="b2" onclick="go('overlay')">Réglages de l'overlay</button><button class="b2" onclick="go('fivem')">Boost à fond (jeux)</button><button class="b2" id="at">Vérifier ce PC</button><button class="b2" id="ex">Exporter mes réglages</button><button class="b2" id="im">Importer des réglages</button><button class="b2" id="rx">Rapport de diagnostic</button><button class="b2" id="jx">Exporter le journal d'erreurs</button><button class="b2" id="je">Effacer le journal</button></div></div>`);
+  <div class="row" style="justify-content:flex-start;flex-wrap:wrap"><button class="b2" onclick="go('fivem')">Boost à fond (jeux)</button><button class="b2" id="at">Vérifier ce PC</button><button class="b2" id="ex">Exporter mes réglages</button><button class="b2" id="im">Importer des réglages</button><button class="b2" id="rx">Rapport de diagnostic</button><button class="b2" id="jx">Exporter le journal d'erreurs</button><button class="b2" id="je">Effacer le journal</button></div></div>`);
   document.querySelectorAll('#page [data-p2]').forEach(c => c.onchange = async () => { const r = await api('prefsSet', { [c.dataset.p2]: c.checked }); if (r.err) { ok(r.err); c.checked = !c.checked; } else applyPrefs(r); });
   document.querySelectorAll('#page [data-th]').forEach(b => b.onclick = async () => applyPrefs(await api('prefsSet', { theme: b.dataset.th })));
   $('#at').onclick = () => autoTest(false);
@@ -319,28 +318,6 @@ P.repar = () => {
 };
 
 // --- Overlay en jeu
-P.overlay = async () => {
-  const [c, pm] = await Promise.all([api('ovGet'), api('pmEtat')]);
-  const CH = [['fps', 'FPS'], ['cpu', 'CPU'], ['gpu', 'GPU'], ['ram', 'RAM'], ['ping', 'Ping'], ['heure', 'Heure']];
-  $('#page').innerHTML = head('SURVEILLANCE', 'Overlay FPS', "Petite fenêtre transparente affichée par-dessus ton jeu. Elle n'est pas injectée dans le jeu : elle ne le modifie pas.") +
-    `<div class="card"><label><input type="checkbox" id="oa" ${c.actif ? 'checked' : ''}> <b>Activer l'overlay</b></label> <small class="mut">(ou Ctrl+Alt+O si le raccourci global est activé dans Infos PC)</small>
-    <p><label><input type="checkbox" id="ou" ${c.auto ? 'checked' : ''}> Afficher seulement quand un jeu tourne</label></p>
-    <p>Infos affichées : ${CH.map(([k, t]) => `<label style="margin-right:12px"><input type="checkbox" data-c="${k}" ${c.champs[k] ? 'checked' : ''}> ${t}</label>`).join('')}</p>
-    <p>Position : <select id="op">${[['hg', 'Haut gauche'], ['hd', 'Haut droite'], ['bg', 'Bas gauche'], ['bd', 'Bas droite']].map(([v, t]) => `<option value="${v}" ${c.pos === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
-    Opacité : <select id="oo">${[[1, '100 %'], [0.8, '80 %'], [0.6, '60 %'], [0.3, '30 %'], [0, '0 % (texte seul)']].map(([v, t]) => `<option value="${v}" ${c.opacite === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
-    Ping vers : <input id="oh" value="${E(c.hote)}" style="width:140px;background:#12151a;border:1px solid #2b303a;color:#eee;border-radius:8px;padding:6px"></p></div>
-    <div class="card"><b>Pour que ça marche dans ton jeu</b><ul><li>Mets le jeu en <b>fenêtré sans bordure</b> (ou « plein écran fenêtré »). Les modes plein écran exclusif cachent l'overlay.</li><li>Le CPU, GPU, RAM et le ping fonctionnent tout de suite. Le GPU peut afficher « n/d » sur certains PC.</li></ul></div>
-    <div class="card"><b>FPS</b> <span class="${pm.present ? 'ok' : 'warn'}">${pm.present ? '● PresentMon détecté' : '● PresentMon absent : les FPS affichent « — »'}</span>
-    <p class="mut">Windows ne donne pas les FPS d'un jeu sans outil dédié. VB OPTI utilise <b>PresentMon</b> (outil gratuit open source) s'il est présent : télécharge l'exe sur sa page GitHub (Releases), puis dépose-le dans le dossier ci-dessous. Il lit le rythme d'affichage Windows, sans rien injecter dans le jeu.</p>
-    <div class="row" style="justify-content:flex-start"><button class="b2" id="pf">Ouvrir le dossier PresentMon</button></div><p class="mut" id="pmi"></p></div>`;
-  const save = (p) => api('ovSet', p);
-  $('#oa').onchange = e => save({ actif: e.target.checked }); $('#ou').onchange = e => save({ auto: e.target.checked });
-  document.querySelectorAll('#page [data-c]').forEach(b => b.onchange = () => save({ champs: { [b.dataset.c]: b.checked } }));
-  $('#op').onchange = e => save({ pos: e.target.value }); $('#oo').onchange = e => save({ opacite: Number(e.target.value) });
-  $('#oh').onchange = e => save({ hote: e.target.value.trim() });
-  const maj = async () => { if (!$('#pmi')) return; const x = await api('pmEtat'); $('#pmi').textContent = 'État : ' + x.info + (x.fps ? ' · ' + x.fps + ' FPS' : ''); setTimeout(maj, 2000); }; maj();
-  $('#pf').onclick = () => api('pmDossier');
-};
 
 // ===== Page « Mes jeux » : tes jeux, ton temps de jeu, lancement optimisé en un clic =====
 P.jeux = async () => {

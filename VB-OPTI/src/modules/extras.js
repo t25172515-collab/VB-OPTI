@@ -26,7 +26,6 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       else if (!FL().freeze && stallProc) { stallProc.stop(); stallProc = null; }
     } catch {} stallEnCours = false; };
   setTimeout(stallMaj, 4000);
-  setInterval(() => { const n = Date.now(), d = n - last; last = n; if (!cur) return; if (FL().freeze && !stallProc && d > 700) { freezes.push({ t: n, ms: d }); if (freezes.length > 100) freezes.shift(); } }, 200);
 
   // --- Mode sans délai : uniquement pendant qu'un jeu tourne, tout est remis ensuite
   const CIBLE_LAT = { dvr: 'off', gamemode: 'on', cpumin: 'max', souris: 'pose' }, SVC = ['DoSvc', 'WSearch', 'DiagTrack', 'WerSvc', 'MapsBroker']; // Windows Update (wuauserv, UsoSvc, BITS) n'est jamais arrêté, même temporairement ; // SysMain retiré : le couper ralentit le chargement des jeux
@@ -176,15 +175,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   } catch {} };
   let tickJeu = false; let cur = null;
   // Mesure de la connexion pendant la partie : un ping vers ta box et un vers Internet toutes les 3 s (ping.exe de Windows, quelques octets)
-  let passerelle = null, pingBusy = false;
-  const ping1 = (h) => new Promise(r => execFile('ping', ['-n', '1', '-w', '1000', h], { windowsHide: true, timeout: 4000 }, (e, o) => { const m = /(?:=|<)\s*(\d+)\s*(?:ms)/i.exec(o || ''); r(m ? Number(m[1]) : null); }));
-  const trouverPasserelle = () => new Promise(r => exec('route print -4 0.0.0.0', { windowsHide: true }, (e, o) => { const m = /^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d+\.\d+\.\d+\.\d+)/m.exec(o || ''); r(m ? m[1] : null); }));
-  setInterval(async () => { try {
-    if (!cur || pingBusy || cur.fin || (!FL().suivi && !FL().actif && !FL().lat)) return; pingBusy = true;
-    if (!passerelle) passerelle = await trouverPasserelle() || '';
-    const [g, i] = await Promise.all([passerelle ? ping1(passerelle) : Promise.resolve(null), ping1('1.1.1.1')]);
-    if (cur) { (cur.pg = cur.pg || []).push({ g: passerelle ? g : 0, i }); if (cur.pg.length > 3000) cur.pg.shift(); }
-  } catch {} finally { pingBusy = false; } }, 3000);
+  // (la mesure du ping pendant la partie a été retirée : elle lançait des programmes en plein jeu pour un résultat peu utile)
   const tl0 = () => new Promise(r => exec('tasklist /fo csv /nh', { windowsHide: true, maxBuffer: 1e7 }, (e, o) => r((o || '').split('\n').map(l => (l.split('","')[0] || '').replace(/"/g, '').toLowerCase()).filter(Boolean))));
   const tl = async () => { const l = await core.procs(); return l ? l.map(x => x.toLowerCase()) : tl0(); };
   // Si VB OPTI a été fermé pendant une partie, on la récupère au démarrage
@@ -196,11 +187,11 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       const c = FL(); if (!c.actif && !c.suivi && !c.lat && !c.conc && !c.alerte && !cur) return;
       if (cur && (tickJeu = !tickJeu)) return; // en jeu : une vérification toutes les 10 s au lieu de 5 s
       const names = await tl(), g = GAMES.find(x => names.some(n => GAMES.match(x, n)));
-      if (g && cur && (c.suivi || c.actif || c.lat || c.alerte)) { try { const [l, m] = await Promise.all([si.currentLoad(), si.mem()]); (cur.sm = cur.sm || []).push({ cpu: Math.round(l.currentLoad), ram: Math.round(m.active / m.total * 100) }); if (cur.sm.length > 2000) cur.sm.shift(); } catch {} }
+      if (g && cur && (c.suivi || c.actif || c.lat || c.alerte)) { try { let r = await core.mesure(false).catch(() => null); if (!r) { const [l, m] = await Promise.all([si.currentLoad(), si.mem()]); r = { cpu: l.currentLoad, ram: m.active / m.total * 100 }; } (cur.sm = cur.sm || []).push({ cpu: Math.round(r.cpu), ram: Math.round(r.ram) }); if (cur.sm.length > 2000) cur.sm.shift(); } catch {} }
       if (g && cur && (c.actif || c.lat) && FL().purgeMem === true && Date.now() - (cur.sb || 0) > 30000) { cur.sb = Date.now(); await memoire(false); } // désactivé par défaut : vider le cache mémoire de Windows provoque des saccades (mythe)
       if (g && cur && c.suivi && Date.now() - (cur.cp || 0) > 60000) { cur.cp = Date.now(); store.set('partieCours', { jeu: cur.jeu, debut: cur.debut, fin: cur.cp }); } // point de sauvegarde : une partie n'est pas perdue si VB OPTI est fermé pendant le jeu
       if (g && !cur && (c.actif || c.suivi || c.lat || c.conc || c.alerte)) {
-        cur = { jeu: g.nom, debut: Date.now(), fermes: [], power: null }; API.enJeu(true); if (c.suivi) { try { const m = await core.fps(g.proc); if (m && cur) cur.mesure = m; } catch {} } // mesure des FPS (lecture seule)
+        cur = { jeu: g.nom, debut: Date.now(), fermes: [], power: null }; API.enJeu(true); // mesure des FPS (lecture seule)
         if (c.suivi) store.set('partieCours', { jeu: g.nom, debut: cur.debut, fin: cur.debut });
         if (!c.actif && !c.lat) notify('Jeu détecté', g.nom + ' est lancé. VB OPTI veille sur ton PC.');
         if (c.actif) notify('FPS boost activé', g.nom + ' détecté.');
@@ -229,7 +220,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
         if (s.lat) notify('Mode sans délai terminé', 'Réglages remis.');
         if (c.actif) notify('FPS boost terminé', s.jeu + ' fermé : réglages remis.');
         store.set('partieCours', null);
-        let fm = null, mi = ''; if (s.mesure) { try { fm = await s.mesure.stop(); } catch {} } if (fm) mi = 'natif'; else { try { const e = API.fpsEchant && API.fpsEchant(); if (e) { fm = e; mi = e.src; } } catch {} } if (!fm) mi = !s.mesure ? 'mesure impossible (noyau natif)' : 'pas assez d\'images mesurées'; try { API.fpsEchantRaz && API.fpsEchantRaz(); } catch {}
+        const fm = null, mi = '';
         if (c.suivi) { const p = store.get('parties') || []; p.push({ jeu: s.jeu, debut: s.debut, fin: Date.now(), gouv: !!s.gouv, calmes: (s.calmes || []).length, gain: Math.round(s.gainCpu || 0), fps: fm ? fm.fps : 0, low: fm ? fm.low : 0, pics: fm ? fm.pics : 0, mi, noms: [...new Set((s.calmes || []).map(x => x.n))].slice(0, 6) }); store.set('parties', p.slice(-200)); }
         for (const p of s.fermes) await ps(`Start-Process '${esc(p)}'`);
         if (['eco', 'equilibre', 'perf', 'ultime'].includes(s.power)) await R.appliquer('power', s.power, 'profil'); store.set('sessionAvant', null);

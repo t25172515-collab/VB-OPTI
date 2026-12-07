@@ -40,6 +40,7 @@ const nombreOk = (v) => Number.isInteger(Number(v)) && Number(v) >= 0 && Number(
 
 exports.dispo = pret;
 exports.etat = async () => ({ actif: await pret(), chemin: chemin() });
+exports.mesure = async (gpu) => { const o = await run(gpu === false ? ['mesure', 'nogpu'] : ['mesure'], 8000); if (o === null) return null; const m = String(o).trim().split(/\s+/).map(Number); return m.length >= 3 && m.every(Number.isFinite) ? { cpu: m[0], ram: m[1], gpu: m[2] >= 0 ? m[2] : null } : null; }; // CPU %, RAM %, GPU % en une lecture
 exports.procs = async () => { const o = await run(['procs'], 10000); return o === null ? null : o.split(/\r?\n/).map(s => s.trim()).filter(Boolean); };
 exports.regget = async (p, n) => { const o = await run(['regget', p, n], 8000); return o === null ? null : o.trim(); };
 exports.regset = async (p, n, v) => { if (!nombreOk(v)) return null; const o = await run(['regset', p, n, String(Number(v))], 8000); return o === null ? null : true; };
@@ -87,15 +88,15 @@ exports.fps = async (proc) => { // mesure les FPS du jeu ; stop() rend { fps, lo
   const nom = String(proc || '').toLowerCase().replace(/\.exe/g, ''); if (!/^[\w.*|-]*$/.test(nom)) return null;
   let S = fpsOuvert.get(nom);
   if (!S) {
-    let cp; try { cp = spawn(p, ['fps', nom], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); } catch { return null; }
-    S = { cp, refs: 0, res: null, err: false, fini: false, live: null, liveAt: 0, buf: '' };
-    cp.stdout.on('data', d => { S.buf += d; let i; while ((i = S.buf.indexOf('\n')) >= 0) { const l = S.buf.slice(0, i); S.buf = S.buf.slice(i + 1); try { const o = JSON.parse(l); if (o.a === 'fin') S.res = o; else if (o.a === 'live') { S.live = { fps: o.fps, low: o.low }; S.liveAt = Date.now(); } else if (o.a === 'err') { S.err = true; S.errc = o.c; try { J.ecrire('FPS natif : erreur ' + o.c + ' (droits administrateur ou session de mesure déjà prise)'); } catch {} } else if (o.a === 'stat') { S.stat = o; } } catch {} } });
-    S.attente = new Promise(r => { cp.on('exit', () => { S.fini = true; fpsOuvert.delete(nom); r(); }); cp.on('error', () => { S.fini = true; S.err = true; fpsOuvert.delete(nom); r(); }); });
+    let cp; try { cp = spawn(p, ['fps', nom], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { try { J.ecrire('FPS natif : impossible de lancer vbcore (' + e.message + ')'); } catch {} return null; }
+    S = { t0: Date.now(), cp, refs: 0, res: null, err: false, fini: false, live: null, liveAt: 0, buf: '' };
+    cp.stdout.on('data', d => { S.buf += d; let i; while ((i = S.buf.indexOf('}')) >= 0) { const l = S.buf.slice(0, i + 1).trim(); S.buf = S.buf.slice(i + 1); /* vbcore n'envoie pas de retour à la ligne entre ses messages : on les découpe à l'accolade fermante (avant : rien n'était jamais lu, donc jamais de FPS) */ try { const o = JSON.parse(l); if (o.a === 'fin') S.res = o; else if (o.a === 'live') { S.live = { fps: o.fps, low: o.low }; S.liveAt = Date.now(); } else if (o.a === 'err') { S.err = true; S.errc = o.c; try { J.ecrire('FPS natif : erreur ' + o.c + ' (droits administrateur ou session de mesure déjà prise)'); } catch {} } else if (o.a === 'stat') { S.stat = o; } } catch {} } });
+    S.attente = new Promise(r => { cp.stderr && cp.stderr.on('data', d => { S.se = (S.se || '') + String(d).slice(0, 200); }); cp.on('exit', (code) => { S.fini = true; S.code = code; if (Date.now() - S.t0 < 60000) { try { J.ecrire('FPS natif : vbcore s\'est arrêté après ' + Math.round((Date.now() - S.t0) / 1000) + ' s (code ' + code + ')' + (S.se ? ' : ' + S.se.trim() : '')); } catch {} } fpsOuvert.delete(nom); r(); }); cp.on('error', () => { S.fini = true; S.err = true; fpsOuvert.delete(nom); r(); }); });
     fpsOuvert.set(nom, S);
   }
   S.refs++; let rendu = false;
   return { async stop() { if (rendu) return null; rendu = true; if (--S.refs <= 0) { try { S.cp.stdin.end(); } catch {} } await Promise.race([S.attente, new Promise(r => setTimeout(r, S.refs > 0 ? 12000 : 9000))]); if (!S.fini && S.refs <= 0) { try { S.cp.kill(); } catch {} } if (S.refs <= 0) fpsOuvert.delete(nom); const res = S.res; return res && res.fps > 0 ? { fps: res.fps, low: res.low, pics: res.pics, n: res.n } : null; },
-    get live() { return Date.now() - S.liveAt < 4000 ? S.live : null; }, get erreur() { return S.err; }, get stat() { return S.stat || null; } };
+    get live() { return Date.now() - S.liveAt < 4000 ? S.live : null; }, get erreur() { return S.err; }, get stat() { return S.stat || null; }, get mort() { return S.fini; } };
 };
 exports.ecoPid = async (mode, pids) => { if (!['on', 'reset'].includes(mode) || !pids.every(Number.isInteger) || !pids.length) return null; const o = await run(['ecopid', mode, ...pids.map(String)]); return o === null ? null : Number(o.trim()) || 0; };
 

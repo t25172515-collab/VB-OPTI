@@ -92,7 +92,7 @@ html.v2 .card:hover{border-color:#2c2c3a!important;box-shadow:0 14px 40px rgba(0
 html.v2 .b1,html.v2 .b2{transition:transform .2s cubic-bezier(.16,1,.3,1),box-shadow .25s,background .2s,color .2s}
 html.v2 .b1:hover{transform:translateY(-1px);box-shadow:0 8px 30px rgba(140,125,255,.35)}html.v2 .b1:active,html.v2 .b2:active{transform:scale(.97)}
 html.v2 .b2:hover{background:#1c1c25;color:#fff}
-html.v2 .v2h .go{position:relative}html.v2 .v2h .go::after{content:'';position:absolute;inset:0;border-radius:inherit;border:2px solid rgba(140,125,255,.55);pointer-events:none;animation:v2ring 3.2s ease-out infinite;will-change:transform,opacity}@keyframes v2ring{0%{transform:scale(1);opacity:.7}70%,100%{transform:scale(1.25,1.6);opacity:0}}
+html.v2 .v2h .go{position:relative;overflow:visible}html.v2 .v2h .go::after{content:'';position:absolute;inset:0;width:auto;left:0;right:0;background:none;border-radius:inherit;border:2px solid rgba(140,125,255,.55);pointer-events:none;animation:v2ring 3.2s ease-out infinite;will-change:transform,opacity}@keyframes v2ring{0%{transform:scale(1);opacity:.7}70%,100%{transform:scale(1.25,1.6);opacity:0}}
 @keyframes v2pulse{0%{box-shadow:0 0 0 0 rgba(140,125,255,.45)}70%,100%{box-shadow:0 0 0 22px rgba(140,125,255,0)}}
 html.v2 .v2h h1{animation:v2rise .8s cubic-bezier(.16,1,.3,1) both}
 /* barre du bas : la pilule s'ouvre en douceur */
@@ -229,3 +229,10 @@ html.v2 details:not(.mn)>summary{padding-top:4px!important;padding-bottom:4px!im
 html.v2 details.mn>summary{padding:6px 12px!important;font-size:12px!important}
 html.v2 details.card{padding:12px 18px!important}
 
+
+/* 2.0.9 : interface plus sobre, moins « effets IA » : plus de halos violets flottants, d'anneau qui pulse ni de reflet qui balaie le bouton */
+html.v2 body::before{display:none!important}
+html.v2 .v2h .go::after,html.v2 .b1::after{display:none!important}
+html.v2 main#page{background:#0a0a0c!important}
+html.v2 .v2h .go{box-shadow:none!important}
+html.v2 .card,html.v2 .jc{box-shadow:none!important;background-image:none}

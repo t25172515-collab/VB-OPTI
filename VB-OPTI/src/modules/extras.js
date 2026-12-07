@@ -26,7 +26,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       else if (!FL().freeze && stallProc) { stallProc.stop(); stallProc = null; }
     } catch {} stallEnCours = false; };
   setTimeout(stallMaj, 4000);
-  setInterval(() => { const n = Date.now(), d = n - last; last = n; if (FL().freeze && !stallProc && d > 700) { freezes.push({ t: n, ms: d }); if (freezes.length > 100) freezes.shift(); } }, 200);
+  setInterval(() => { const n = Date.now(), d = n - last; last = n; if (!cur) return; if (FL().freeze && !stallProc && d > 700) { freezes.push({ t: n, ms: d }); if (freezes.length > 100) freezes.shift(); } }, 200);
 
   // --- Mode sans délai : uniquement pendant qu'un jeu tourne, tout est remis ensuite
   const CIBLE_LAT = { dvr: 'off', gamemode: 'on', cpumin: 'max', souris: 'pose' }, SVC = ['DoSvc', 'WSearch', 'DiagTrack', 'WerSvc', 'MapsBroker']; // Windows Update (wuauserv, UsoSvc, BITS) n'est jamais arrêté, même temporairement ; // SysMain retiré : le couper ralentit le chargement des jeux

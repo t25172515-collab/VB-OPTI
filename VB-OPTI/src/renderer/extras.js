@@ -42,7 +42,7 @@ P.parties = async () => {
   $('#su').onchange = e => api('fpsSet', { suivi: e.target.checked }).then(() => go('parties'));
 };
 P.sante = async () => {
-  const draw = async () => { const h = await api('sante'); if (!$('#sa')) return;
+  const draw = async () => { if (document.hidden && $('#sa') && $('#sa').innerHTML) return; const h = await api('sante'); if (!$('#sa')) return;
     $('#sa').innerHTML = `<div class="g2b"><div class="card"><b>CPU</b><h1>${h.cpu} %</h1></div><div class="card"><b>RAM</b><h1>${h.ram} %</h1></div><div class="card"><b>Température CPU</b><h1>${h.temp ? h.temp + ' °C' : 'n/d'}</h1>${h.temp ? '' : '<p class="mut">Non lisible sur ce PC (limite de Windows pour beaucoup de CPU AMD). Utilise HWiNFO ou le BIOS.</p>'}</div><div class="card"><b>Allumé depuis</b><h1>${Math.floor(h.uptime / 3600)} h</h1></div></div>
     <div class="card"><b>Disques</b>${h.disques.map(d => `<p>${E(d.n)} — ${d.libre} % libre sur ${(d.tot / 1e9).toFixed(0)} Go</p>`).join('')}</div>`; };
   $('#page').innerHTML = head('SURVEILLANCE', 'Santé du PC', 'Mise à jour toutes les 3 secondes.') + '<div id="sa"></div>'; await draw(); timer = setInterval(draw, 3000);

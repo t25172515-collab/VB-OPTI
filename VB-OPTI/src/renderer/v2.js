@@ -112,7 +112,8 @@ P.dash = async () => {
 // ---- Preuve : FPS mesurés pendant tes parties, avec / sans OPTI JEUX
 P.preuve = async () => {
   const tout = (await api('parties').catch(() => [])).slice().reverse(), pa = tout.slice(0, 12), g = await api('gouvEtat').catch(() => null);
-  const [BL, BT, BE] = await Promise.all([api('benchListe').catch(() => []), api('bootTemps').catch(() => []), api('benchEtat').catch(() => ({ actif: false }))]);
+  const bprog = BE => `Passe en cours : <b>${E(BE.jeu)}</b>, ${BE.mode === 'avec' ? 'avec' : 'sans'} OPTI JEUX · reste <b>${dm(BE.reste)}</b> · ${BE.fps != null ? BE.fps + ' FPS' : 'en attente des images…'}`;
+  const [BL, BT, BE] = await Promise.all([api('benchListe').catch(() => []), (window.__BT || (window.__BT = api('bootTemps').catch(() => []))), api('benchEtat').catch(() => ({ actif: false }))]); // le temps de démarrage ne change pas : lu une seule fois (la lecture est lente)
   const dur = x => { const m = Math.max(1, Math.round((x.fin - x.debut) / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') : m + ' min'; };
   const moy = (a, k) => a.length ? a.reduce((t, x) => t + (x[k] || 0), 0) / a.length : 0;
   // on compare sur le même jeu : le jeu qui a des parties mesurées avec ET sans OPTI JEUX (le plus joué)
@@ -137,7 +138,7 @@ P.preuve = async () => {
   const dm = s => { const m = Math.floor(s / 60); return m + ':' + String(s % 60).padStart(2, '0'); };
   const proto = `<div class="card nofold"><b>Test protocolé</b>
     <p class="mut">Même scène à chaque fois (un entraînement, un coin de carte fixe). Une passe = 5 minutes. Fais <b>3 passes avec</b> OPTI JEUX, puis <b>3 passes sans</b> (désactivé dans OPTI JEUX), sur le même jeu. Les chiffres ne valent que si le protocole est le même.</p>
-    ${BE && BE.actif ? `<p>Passe en cours : <b>${E(BE.jeu)}</b>, ${BE.mode === 'avec' ? 'avec' : 'sans'} OPTI JEUX · reste <b>${dm(BE.reste)}</b> · ${BE.fps != null ? BE.fps + ' FPS' : 'en attente des images…'}</p><button class="b2" id="bstop">Arrêter la passe</button>`
+    ${BE && BE.actif ? `<p id="bprog">${bprog(BE)}</p><button class="b2" id="bstop">Arrêter la passe</button>`
       : `<p class="mut">Mode de la prochaine passe : <b>${g && g.on ? 'avec' : 'sans'} OPTI JEUX</b>. ${g && g.suivi ? '' : '« Mesurer mes FPS » est désactivé : la passe l\'utilise quand même.'}</p><button class="b1" id="bgo">Lancer une passe de 5 min</button> <span class="mut" id="bmsg"></span>`}
     ${verdict ? '<div style="margin-top:14px">' + verdict + '</div>' : ''}
     ${(BL || []).length ? '<div style="margin-top:12px">' + [...BL].reverse().slice(0, 12).map(x => `<div class="pj"><b>${E(x.jeu)}</b><span>${new Date(x.date).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' })} · ${x.mode === 'avec' ? 'avec' : 'sans'} OPTI JEUX</span><span>${x.ok ? Math.round(x.fps) + ' FPS · low ' + x.low : 'invalide : ' + E(x.raison)}</span><span>${x.ok ? 'CPU ' + x.cpu + ' % · RAM ' + x.ram + ' %' + (x.ping != null ? ' · ping ' + x.ping + ' ms (gigue ' + x.jitter + ')' : '') : ''}</span></div>`).join('') + '</div>' : ''}</div>
@@ -147,7 +148,8 @@ P.preuve = async () => {
 
   const bg = document.getElementById('bgo'); if (bg) bg.onclick = async () => { const r = await api('benchDebut', { minutes: 5 }); if (!r.ok) { const m = document.getElementById('bmsg'); if (m) m.textContent = r.t; return; } go('preuve'); };
   const bs = document.getElementById('bstop'); if (bs) bs.onclick = async () => { await api('benchStop'); go('preuve'); };
-  if (BE && BE.actif) setTimeout(() => { if (PAGE === 'preuve') go('preuve'); }, 2000);
+  if (BE && BE.actif) { const iv = setInterval(async () => { if (PAGE !== 'preuve' || !document.getElementById('bprog')) return clearInterval(iv); // le compteur se met à jour sur place, sans recharger la page
+    const x = await api('benchEtat').catch(() => null); if (PAGE !== 'preuve') return clearInterval(iv); if (!x || !x.actif) { clearInterval(iv); go('preuve'); return; } const el = document.getElementById('bprog'); if (el) el.innerHTML = bprog(x); }, 1000); }
 };
 
 

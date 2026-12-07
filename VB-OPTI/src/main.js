@@ -65,7 +65,8 @@ function pmStart(proc, procs) { // FPS via PresentMon (outil externe optionnel, 
 const core = require('./modules/core');
 const tasklist0 = () => new Promise(r => exec('tasklist /fo csv /nh', { windowsHide: true, maxBuffer: 1e7 }, (e, o) => r((o || '').split('\n').map(l => (l.split('","')[0] || '').replace(/"/g, '').trim()).filter(Boolean))));
 const tasklist = async () => (await core.procs()) || tasklist0();
-const jeuEnCours = async () => { const n = await tasklist(); for (const g of GAMES) { const m = n.filter(x => GAMES.match(g, x)); if (m.length) { const bons = m.filter(x => !/(_BE|_EAC|crash|browser|launcher|helper|setup)/i.test(x) && /\.exe$/i.test(x)); return { nom: g.nom, proc: bons.find(x => /gtaprocess|shipping|gta5/i.test(x)) || bons[0] || m[0], procs: bons.length ? bons : m }; } } return null; };
+const jeuEnCours0 = async () => { const n = await tasklist(); for (const g of GAMES) { const m = n.filter(x => GAMES.match(g, x)); if (m.length) { const bons = m.filter(x => !/(_BE|_EAC|crash|browser|launcher|helper|setup)/i.test(x) && /\.exe$/i.test(x)); return { nom: g.nom, proc: bons.find(x => /gtaprocess|shipping|gta5/i.test(x)) || bons[0] || m[0], procs: bons.length ? bons : m }; } } return null; };
+let jecT = 0, jecP = null; const jeuEnCours = () => { const n = Date.now(); if (jecP && n - jecT < 1200) return jecP; jecT = n; jecP = jeuEnCours0().catch(() => null); return jecP; }; // une seule lecture des processus pour l'overlay ET le FPS (avant : deux par tick)
 function ovFerme() { try { if (ov && !ov.isDestroyed()) { ov.destroy(); } } catch {} ov = null; } // la fenêtre de l'overlay est détruite quand elle ne sert pas : ~40 Mo de mémoire en moins
 function ovAppliquer(c, show) {
   const n = Object.values(c.champs).filter(Boolean).length;

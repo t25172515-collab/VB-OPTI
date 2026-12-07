@@ -159,15 +159,21 @@ const CONSEILS = {
   VALORANT: ['Rendu multithread activé, qualité des matériaux et des détails en Bas, V-Sync désactivé.', 'Limite de FPS : au moins 2 fois la fréquence de l\'écran, ou illimité si le jeu reste stable. NVIDIA : Reflex activé.', 'Ne désactive ni TPM ni Secure Boot sous Windows 11 (Vanguard les demande). Jamais AMD Anti-Lag+ (mode qui injecte du code et a causé des bannissements).', 'Vanguard : VB OPTI ne touche pas au jeu, il lit seulement les FPS.']
 };
 // ---- Jouer : une carte par jeu, un bouton pour lancer optimisé
+const IMG_JEU = { FiveM: 'img/jeux/fivem.jpg', Fortnite: 'img/jeux/fortnite.jpg', VALORANT: 'img/jeux/valorant.jpg', Roblox: 'img/jeux/roblox.jpg' }; // images fournies avec l'appli (ces jeux n'ont pas d'image Steam)
 P.jouer = async () => {
   const [L, pa] = await Promise.all([api('jeuxInfo').catch(() => []), api('parties').catch(() => [])]);
   const tri = L.filter(g => g.detecte || g.base).sort((a, b) => (b.enCours - a.enCours) || (b.detecte - a.detecte)), der = n => pa.filter(x => x.jeu === n).pop();
   const dur = x => { const m = Math.max(1, Math.round((x.fin - x.debut) / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') : m + ' min'; };
   $('#page').innerHTML = head('Jouer', 'Jouer', 'Choisis ton jeu.') + `<div class="jg">` + tri.map(g => { const n = g.nom, d = der(n), [c1, c2] = (typeof GCOL !== 'undefined' && GCOL[n]) || ['#8c7dff', '#1c1740'];
-    return `<div class="jc ${g.detecte ? '' : 'off'}" style="--c1:${c1};--c2:${c2}"><div><h3>${E(n)}</h3><span>${g.enCours ? '● En cours de jeu' : g.detecte ? (d ? 'Dernière partie : ' + new Date(d.debut).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' }) + ' · ' + dur(d) + (d.fps ? ' · ' + Math.round(d.fps) + ' FPS' : '') : 'Détecté sur ce PC') : 'Non détecté'}</span></div>
+    return `<div class="jc ${g.detecte ? '' : 'off'}" data-n="${E(n)}" style="--c1:${c1};--c2:${c2}"><div><h3>${E(n)}</h3><span>${g.enCours ? '● En cours de jeu' : g.detecte ? (d ? 'Dernière partie : ' + new Date(d.debut).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short' }) + ' · ' + dur(d) + (d.fps ? ' · ' + Math.round(d.fps) + ' FPS' : '') : 'Détecté sur ce PC') : 'Non détecté'}</span></div>
       <div class="jb">${g.detecte && g.lancer ? `<button class="b1" data-l="${E(n)}">▶ Lancer</button>` : ''}${g.detecte ? `<button class="b2" data-b="${E(n)}">Réglages</button>` : ''}${g.detecte && CONSEILS[n] ? `<button class="b2" data-c="${E(n)}">Conseils</button>` : ''}</div></div>`; }).join('') + `</div>
   <p class="mut" style="margin:18px 4px"><a class="lk" id="jt">Tous les jeux et ajouter un jeu</a></p>`;
   $('#jt').onclick = () => go('jeux');
+  // vraies images des jeux (cache Steam / image Steam / icône du jeu) : elles arrivent après l'affichage, la page ne les attend pas
+  Promise.all([api('jeuxArt').catch(() => ({})), icones().catch(() => ({}))]).then(([A, IC]) => { if (PAGE !== 'jouer') return;
+    document.querySelectorAll('#page .jc[data-n]').forEach(c => { const n = c.dataset.n, a = (A && A[n]) || IMG_JEU[n], i = IC && IC[n];
+      if (a) { c.classList.add('art'); c.style.setProperty('--img', 'url("' + a + '")'); }
+      else if (i) { c.classList.add('ico'); const im = document.createElement('img'); im.className = 'jico'; im.src = i; im.alt = ''; c.prepend(im); } }); });
   document.querySelectorAll('#page [data-c]').forEach(b => b.onclick = () => modal('Conseils : ' + b.dataset.c, '<ul>' + CONSEILS[b.dataset.c].map(x => '<li>' + E(x) + '</li>').join('') + '</ul><p class="mut">Conseils généraux : teste avec le test protocolé de la page Preuve pour voir ce qui change vraiment chez toi.</p>', 'OK', ''));
   document.querySelectorAll('#page [data-b]').forEach(b => b.onclick = () => { JG = b.dataset.b; go('fps'); });
   document.querySelectorAll('#page [data-l]').forEach(b => b.onclick = async () => {
@@ -192,13 +198,16 @@ P.opti = async () => {
   <div class="ojg2"><div class="card nofold"><small class="mut">RÉGLAGES</small>
     <label class="sw2"><span>OPTI JEUX</span><input type="checkbox" id="og" ${g.on ? 'checked' : ''}></label>
     <label class="sw2"><span>Mode strict</span><input type="checkbox" id="os" ${g.strict ? 'checked' : ''}></label>
-    <label class="sw2"><span>Mesurer mes FPS</span><input type="checkbox" id="osv" ${g.suivi ? 'checked' : ''}></label></div>
+    <label class="sw2"><span>Mesurer mes FPS</span><input type="checkbox" id="osv" ${g.suivi ? 'checked' : ''}></label>
+    <div style="margin-top:12px"><button class="b2" id="otest">Tester OPTI JEUX (20 s)</button><p class="mut" id="otr" style="margin:8px 0 0;font-size:12px">Un programme de test charge ton processeur ; OPTI JEUX doit le calmer, puis tout est remis. À faire hors partie.</p></div></div>
   <div class="card nofold"><small class="mut">JAMAIS TOUCHÉS</small><div class="chs">${(g.garde || []).map(x => `<span class="ch2">${E2(x)} <a data-rm="${E2(x)}">✕</a></span>`).join('')}<input type="text" id="gnom" placeholder="+ ajouter (ex : Spotify)"></div></div></div>
   <details class="card nofold dt"><summary>Réglages avancés${nbSj ? ' · ' + nbSj + ' jeu(x) en strict' : ''}</summary>
     <small class="mut">STRICT SEULEMENT POUR</small>
     <div class="chs">${(g.jeux || []).map(n => `<label class="ch2 ${(g.strictJeu || {})[n] ? 'on' : ''}"><input type="checkbox" data-sj="${E2(n)}" ${(g.strictJeu || {})[n] ? 'checked' : ''} hidden>${E2(n)}</label>`).join('')}</div>
     <p class="mut" style="margin-top:16px">Normal : calme dès 7 % de CPU ou 20 Mo/s de disque. Strict : dès 3 % ou 8 Mo/s. Rien n'est fermé, tout est remis à la fin. Windows, VB OPTI, les anti-triche, OBS, Steam/Epic et le jeu ne sont jamais touchés.</p></details>`;
   const sv = async (o, m) => { await api('fpsSet', o); ok(m); go('opti'); };
+  $('#otest').onclick = async () => { const bt = $('#otest'), r0 = $('#otr'); bt.disabled = true; bt.textContent = 'Test en cours…'; r0.textContent = 'Un programme de test charge le processeur, patiente environ 20 secondes…';
+    const r = await api('testGouv').catch(e => ({ ok: false, t: String(e) })); bt.disabled = false; bt.textContent = 'Tester OPTI JEUX (20 s)'; r0.innerHTML = (r.ok ? '<b style="color:#8be28b">✓ Ça marche.</b> ' : '<b style="color:#ff8a8a">✗ Échec.</b> ') + E(r.t || ''); };
   $('#og').onchange = e => sv({ gouv: e.target.checked }, e.target.checked ? 'OPTI JEUX activé' : 'OPTI JEUX désactivé');
   $('#os').onchange = e => sv({ strict: e.target.checked }, 'Mode strict ' + (e.target.checked ? 'activé' : 'désactivé') + ' (prochaine partie)');
   $('#osv').onchange = e => sv({ suivi: e.target.checked }, 'Mesure des FPS ' + (e.target.checked ? 'activée' : 'désactivée'));
@@ -234,7 +243,7 @@ const res1 = P.reseau; P.reseau = async function () { await res1.apply(this, arg
 window.majLance = async () => {
   const old = document.getElementById('majov'); if (old) old.remove();
   const d = document.createElement('div'); d.id = 'majov';
-  d.innerHTML = `<div class="mj"><div class="mjav"><img src="avatar.jpg" alt=""></div><h2>Mise à jour</h2><p class="mjs" id="mjs">Préparation…</p>
+  d.innerHTML = `<div class="mjbg"></div><div class="mj"><div class="mjav"><img src="avatar.jpg" alt=""></div><h2>VB OPTI se met à jour</h2><p class="mjs" id="mjs">Préparation…</p>
     <div class="mjb"><i id="mjf" class="ind"></i></div><div class="mjp"><span id="mjt">—</span><span id="mjn"></span></div>
     <ol class="mjst"><li id="e1" class="on">Téléchargement</li><li id="e2">Installation</li><li id="e3">Redémarrage</li></ol>
     <p class="mjh">Ne ferme rien. VB OPTI se rouvre tout seul, tes réglages sont gardés.</p></div>`;
@@ -257,3 +266,37 @@ const smart0 = P.smart; P.smart = async function () { await smart0.apply(this, a
   document.getElementById('v2rec').onclick = () => { go('dash'); setTimeout(() => { const b = document.getElementById('v2opt'); if (b) b.click(); }, 500); }; };
 if (typeof PAGE !== 'undefined' && PAGE === 'dash') go('dash'); // si l'ancien accueil s'est affiché avant le chargement de la V2
 } catch (e) { try { window.vb.api('jsErreur', 'v2 : ' + ((e && e.stack) || e)); } catch {} } })();
+
+// ---- Preuve : latence système (mesure avant/après) + MSI de la carte graphique
+const preuve1 = P.preuve; P.preuve = async function () { await preuve1.apply(this, arguments); const pg = document.getElementById('page'); if (!pg || PAGE !== 'preuve') return;
+  const carte = document.createElement('div'); carte.className = 'card nofold'; carte.id = 'latc'; pg.appendChild(carte);
+  const ligne = x => `<div class="pj"><b>${new Date(x.t).toLocaleString('fr-BE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b><span>médiane ${x.p50} ms · 99 % ${x.p99} ms · pire ${x.max} ms · ${x.pics} pic${x.pics > 1 ? 's' : ''} &gt; 2 ms${x.jeu ? ' · pendant un jeu' : ''}</span></div>`;
+  const dessiner = async () => { const [H, M, MP] = await Promise.all([api('latSysHist').catch(() => []), api('msiEtat').catch(() => []), api('mpoEtat').catch(() => null)]); if (PAGE !== 'preuve' || !document.getElementById('latc')) return;
+    const a = H[H.length - 2], b = H[H.length - 1], dif = a && b ? (b.p99 - a.p99) : null;
+    carte.innerHTML = `<b>Latence système</b><p class="mut">Mesure pendant 8 secondes de combien Windows réveille un programme en retard (gigue du planificateur). C'est un indicateur proche de ce que ressent un jeu, mais ce n'est <b>pas</b> la mesure DPC d'un pilote (qui demande un outil dédié comme LatencyMon). Mesure avant puis après un réglage : seule la différence compte. Ferme les jeux et applis lourdes pour comparer.</p>
+      <div class="jb"><button class="b1" id="lmes">Mesurer maintenant (8 s)</button></div>
+      ${dif !== null ? `<p class="mut" style="margin-top:10px">Dernière mesure vs précédente : <b>${dif > 0.05 ? 'plus de gigue (+' + dif.toFixed(2) + ' ms)' : dif < -0.05 ? 'moins de gigue (' + dif.toFixed(2) + ' ms)' : 'pas de différence nette (dans la marge de mesure)'}</b>.</p>` : ''}
+      <div style="margin-top:8px">${H.slice(-6).reverse().map(ligne).join('') || '<p class="mut">Aucune mesure pour le moment.</p>'}</div>
+      <hr style="border:0;border-top:1px solid #1c1c24;margin:16px 0"><b>Interruptions de la carte graphique (MSI)</b>
+      <p class="mut">Le mode MSI laisse la carte prévenir le processeur par un message direct, avec moins de latence. Beaucoup de cartes AMD l'ont déjà : dans ce cas il n'y a rien à faire. Un redémarrage de Windows est nécessaire après un changement, et la valeur d'origine est sauvegardée pour pouvoir la remettre.</p>
+      ${M.length ? M.map((g, i) => `<div class="pj"><b>${E(g.nom)}</b><span>${g.msi === 1 ? 'MSI déjà actif' : g.msi === 0 ? 'MSI désactivé' : 'Pas de réglage MSI (Windows décide)'} ${g.msi === 1 ? '' : `<button class="b2" data-msi="${i}" data-on="1">Activer MSI</button>`} <button class="b2" data-msi="${i}" data-on="0">Remettre l'origine</button></span></div>`).join('') : '<p class="mut">Carte graphique PCI non trouvée.</p>'}
+      <hr style="border:0;border-top:1px solid #1c1c24;margin:16px 0"><b>Affichage : MPO (Multi-Plane Overlay)</b>
+      <p class="mut">Le MPO est une fonction d'affichage de Windows qui, sur certains PC, cause des saccades ou des écrans noirs. Le couper est conseillé par AMD et NVIDIA dans ces cas-là. Si tu n'as pas ces soucis, tu peux le laisser comme il est : le gain n'est pas garanti, mesure avec la latence ci-dessus. Redémarrage de Windows nécessaire, et tu peux tout remettre ici.</p>
+      ${MP ? `<div class="pj"><b>MPO</b><span>${MP.desactive ? 'Désactivé' : 'Activé (réglage Windows normal)'} ${MP.desactive ? '' : '<button class="b2" id="mpoOff">Désactiver le MPO</button>'} ${MP.desactive || MP.modifie ? '<button class="b2" id="mpoOn">Remettre l\'origine</button>' : ''}</span></div>` : ''}`;
+    const mo = document.getElementById('mpoOff'), mn = document.getElementById('mpoOn');
+    if (mo) mo.onclick = async () => { if (!await modal('Désactiver le MPO', '<p>Ça modifie une clé de registre de Windows (affichage). La valeur d\'origine est sauvegardée. Il faut redémarrer Windows ensuite. Si l\'écran pose problème, reviens ici et clique « Remettre l\'origine ».</p>', 'Désactiver')) return; const r = await api('mpoSet', { off: true }).catch(e => ({ ok: false, t: String(e) })); ok(r.t || 'Fait'); dessiner(); };
+    if (mn) mn.onclick = async () => { const r = await api('mpoSet', { off: false }).catch(e => ({ ok: false, t: String(e) })); ok(r.t || 'Fait'); dessiner(); };
+    const lm = document.getElementById('lmes'); if (lm) lm.onclick = async () => { lm.disabled = true; lm.textContent = 'Mesure en cours…'; const r = await api('latSys').catch(() => null); if (r && r.ok) ok('Mesure terminée : 99 % des réveils sous ' + r.r.p99 + ' ms'); else ok((r && r.t) || 'Mesure impossible'); dessiner(); };
+    carte.querySelectorAll('[data-msi]').forEach(bt => bt.onclick = async () => { const g = M[+bt.dataset.msi], on = bt.dataset.on === '1';
+      if (on && !await modal('Activer MSI', '<p>Ça modifie le registre de Windows pour <b>' + E(g.nom) + '</b>. La valeur d\'origine est sauvegardée. Après un redémarrage de Windows, tu peux mesurer la latence avant/après ici. Si l\'écran pose problème, « Remettre l\'origine » puis redémarre.</p>', 'Activer')) return;
+      const r = await api('msiSet', { id: g.id, on }).catch(e => ({ ok: false, t: String(e) })); ok(r.t || (r.ok ? 'Fait' : 'Échec')); dessiner(); }); };
+  dessiner(); };
+
+// ---- Vitesse et mémoire : pages préchauffées en arrière-plan, contenu libéré quand la fenêtre reste cachée
+{ const SIM = () => document.documentElement.classList.contains('enjeu');
+  const chauffe = () => { if (document.hidden || SIM()) return; for (const n of ['etat', 'jeuxInfo', 'parties', 'gouvEtat', 'fpsGet', 'materiel', 'infos', 'programmes', 'demarrageListe', 'boite']) { try { api(n).catch(() => {}); } catch {} } };
+  setTimeout(chauffe, 2500); setInterval(chauffe, 240000); // le cache vit 5 min : on le garde chaud, donc les pages s'ouvrent instantanément
+  let t = null, vide = false;
+  document.addEventListener('visibilitychange', () => { clearTimeout(t);
+    if (document.hidden) t = setTimeout(() => { try { for (const k in CACHE) delete CACHE[k]; const pg = document.getElementById('page'); if (pg) pg.innerHTML = ''; vide = true; } catch {} }, 60000);
+    else if (vide) { vide = false; try { go(PAGE); } catch {} setTimeout(chauffe, 800); } }); }

@@ -29,7 +29,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   setInterval(() => { const n = Date.now(), d = n - last; last = n; if (FL().freeze && !stallProc && d > 700) { freezes.push({ t: n, ms: d }); if (freezes.length > 100) freezes.shift(); } }, 200);
 
   // --- Mode sans délai : uniquement pendant qu'un jeu tourne, tout est remis ensuite
-  const CIBLE_LAT = { dvr: 'off', gamemode: 'on', cpumin: 'max' }, SVC = ['DoSvc', 'WSearch', 'DiagTrack', 'WerSvc', 'MapsBroker']; // Windows Update (wuauserv, UsoSvc, BITS) n'est jamais arrêté, même temporairement ; // SysMain retiré : le couper ralentit le chargement des jeux
+  const CIBLE_LAT = { dvr: 'off', gamemode: 'on', cpumin: 'max', souris: 'pose' }, SVC = ['DoSvc', 'WSearch', 'DiagTrack', 'WerSvc', 'MapsBroker']; // Windows Update (wuauserv, UsoSvc, BITS) n'est jamais arrêté, même temporairement ; // SysMain retiré : le couper ralentit le chargement des jeux
 
   // Réglages du système pour les jeux (priorité du jeu pour Windows, réseau non bridé, Wi-Fi sans économie d'énergie). Valeurs d'origine sauvegardées puis remises.
   const SP = 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile', GT = SP + '\\Tasks\\Games';
@@ -42,7 +42,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   const wr = (p, n, t, v) => ps(`reg add "${p}" /v "${n}" /t ${t} /d "${v}" /f`);
   // Réglages d'alimentation qui causent des micro-coupures : Wi-Fi, lien PCIe (carte graphique / SSD), USB, boost processeur
   const PW = [['wifi', WIFI[1], WIFI[2], 0], ['pcie', 'ee12f906-d277-404b-b6da-e5fa1a576df5', '501a4d13-42af-4429-9fd1-a8218c268e20', 0],
-    ['usb', '2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226', 0], ['boost', '54533251-82be-4824-96c1-47b60b740d00', 'be337238-0d82-4146-a960-4f3749d470c7', 2]];
+    ['usb', '2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226', 0], ['boost', '54533251-82be-4824-96c1-47b60b740d00', 'be337238-0d82-4146-a960-4f3749d470c7', 2], ['cores', '54533251-82be-4824-96c1-47b60b740d00', '0cc5b647-c1df-4637-891a-dec35c318583', 100]];
   const pwLire = async (sub, st) => { const q = await ps(`powercfg /q SCHEME_CURRENT ${sub} ${st} 2>$null; exit 0`), m = /Current AC Power Setting Index:\s*0x([0-9a-f]+)/i.exec(q.out || ''); return q.ok && m ? parseInt(m[1], 16) : null; };
   const pwEcrire = (sub, st, v) => ps(`powercfg /setacvalueindex SCHEME_CURRENT ${sub} ${st} ${v}`);
   const GPUK = 'HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences';

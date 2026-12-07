@@ -18,8 +18,7 @@ window.vbo.on(d => {
   const C = (k, v, cl, u) => `<div class="c"><span class="k">${k}</span><span class="v ${cl || ''}">${v}${u ? '<small>' + u + '</small>' : ''}</span></div>`, lw = d.low != null && d.low > 0 ? d.low : low();
   b.innerHTML = (c.fps ? C('FPS', d.fps == null ? '—' : d.fps, col(d.fps, 60, 30)) : '') + (c.fps && lw != null ? C('1 % low', lw, col(lw, 45, 25)) : '') +
     (c.ping ? C('Ping', d.ping == null ? '—' : d.ping, col(d.ping, 50, 100, true), d.ping == null ? '' : 'ms') : '') + (c.cpu ? C('CPU', d.cpu, col(d.cpu, 70, 90, true), '%') : '') +
-    (c.gpu ? C('GPU', d.gpu == null ? 'n/d' : d.gpu, '', d.gpu == null ? '' : '%') : '') + (c.ram ? C('RAM', d.ram, col(d.ram, 70, 90, true), '%') : '') + (c.heure ? C('Heure', d.t) : '') +
-    (d.og ? `<div class="c vi"><span class="k">OPTI JEUX</span><span class="v">${d.og.n} calmé${d.og.n > 1 ? 's' : ''}</span></div>` : '');
+    (c.gpu ? C('GPU', d.gpu == null ? 'n/d' : d.gpu, '', d.gpu == null ? '' : '%') : '') + (c.ram ? C('RAM', d.ram, col(d.ram, 70, 90, true), '%') : '') + (c.heure ? C('Heure', d.t) : '');
   if (d.og) { if (nPrec != null && d.og.n > nPrec && d.og.dern) { const x = d.og.dern, t = document.getElementById('t'); t.textContent = x.n + ' calmé (' + (x.r === 'disque' ? x.mb + ' Mo/s' : x.cpu + ' % CPU') + ')'; t.classList.remove('on'); void t.offsetWidth; t.classList.add('on'); clearTimeout(tT); tT = setTimeout(() => t.classList.remove('on'), 5000); } nPrec = d.og.n; } else nPrec = null;
 });
 </script></body></html>

@@ -89,12 +89,27 @@ exports.fps = async (proc) => { // mesure les FPS du jeu ; stop() rend { fps, lo
   if (!S) {
     let cp; try { cp = spawn(p, ['fps', nom], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); } catch { return null; }
     S = { cp, refs: 0, res: null, err: false, fini: false, live: null, liveAt: 0, buf: '' };
-    cp.stdout.on('data', d => { S.buf += d; let i; while ((i = S.buf.indexOf('\n')) >= 0) { const l = S.buf.slice(0, i); S.buf = S.buf.slice(i + 1); try { const o = JSON.parse(l); if (o.a === 'fin') S.res = o; else if (o.a === 'live') { S.live = { fps: o.fps, low: o.low }; S.liveAt = Date.now(); } else if (o.a === 'err') S.err = true; } catch {} } });
+    cp.stdout.on('data', d => { S.buf += d; let i; while ((i = S.buf.indexOf('\n')) >= 0) { const l = S.buf.slice(0, i); S.buf = S.buf.slice(i + 1); try { const o = JSON.parse(l); if (o.a === 'fin') S.res = o; else if (o.a === 'live') { S.live = { fps: o.fps, low: o.low }; S.liveAt = Date.now(); } else if (o.a === 'err') { S.err = true; S.errc = o.c; try { J.ecrire('FPS natif : erreur ' + o.c + ' (droits administrateur ou session de mesure déjà prise)'); } catch {} } else if (o.a === 'stat') { S.stat = o; } } catch {} } });
     S.attente = new Promise(r => { cp.on('exit', () => { S.fini = true; fpsOuvert.delete(nom); r(); }); cp.on('error', () => { S.fini = true; S.err = true; fpsOuvert.delete(nom); r(); }); });
     fpsOuvert.set(nom, S);
   }
   S.refs++; let rendu = false;
   return { async stop() { if (rendu) return null; rendu = true; if (--S.refs <= 0) { try { S.cp.stdin.end(); } catch {} } await Promise.race([S.attente, new Promise(r => setTimeout(r, S.refs > 0 ? 12000 : 9000))]); if (!S.fini && S.refs <= 0) { try { S.cp.kill(); } catch {} } if (S.refs <= 0) fpsOuvert.delete(nom); const res = S.res; return res && res.fps > 0 ? { fps: res.fps, low: res.low, pics: res.pics, n: res.n } : null; },
-    get live() { return Date.now() - S.liveAt < 4000 ? S.live : null; }, get erreur() { return S.err; } };
+    get live() { return Date.now() - S.liveAt < 4000 ? S.live : null; }, get erreur() { return S.err; }, get stat() { return S.stat || null; } };
 };
 exports.ecoPid = async (mode, pids) => { if (!['on', 'reset'].includes(mode) || !pids.every(Number.isInteger) || !pids.length) return null; const o = await run(['ecopid', mode, ...pids.map(String)]); return o === null ? null : Number(o.trim()) || 0; };
+
+// ---- Test d'OPTI JEUX : un programme gourmand de test (copie du noyau nommée vbtest-burn.exe) charge le processeur ~10 s ; on vérifie que le gouverneur le calme vraiment
+exports.testGouv = async () => {
+  if (!(await pret())) return { ok: false, t: 'Noyau natif indisponible.' }; const p = chemin(); if (!p) return { ok: false, t: 'Noyau natif introuvable.' };
+  const os = require('os'), b = path.join(os.tmpdir(), 'vbtest-burn.exe'); try { fs.copyFileSync(p, b); } catch (e) { return { ok: false, t: 'Copie de test impossible : ' + e.message }; }
+  const ev = []; const g = await exports.gouv([], e => { if (e && e.n && /vbtest-burn/i.test(String(e.n))) ev.push({ ...e, t: Date.now() }); });
+  if (!g) return { ok: false, t: 'Le gouverneur n\'a pas pu démarrer.' };
+  const t0 = Date.now(); let bp; try { bp = spawn(b, ['burn', '14'], { windowsHide: true, stdio: 'ignore' }); } catch (e) { await g.stop(); return { ok: false, t: 'Lancement du test impossible : ' + e.message }; }
+  const fin = new Promise(r => { bp.on('exit', r); bp.on('error', r); });
+  for (let i = 0; i < 20 && !ev.some(x => x.a === 'on'); i++) await new Promise(r => setTimeout(r, 1000));
+  const on = ev.find(x => x.a === 'on'); await Promise.race([fin, new Promise(r => setTimeout(r, 12000))]); try { bp.kill(); } catch {}
+  await g.stop(); try { fs.unlinkSync(b); } catch {}
+  if (!on) return { ok: false, t: 'Le programme de test a chargé le processeur mais OPTI JEUX ne l\'a pas calmé en 20 s.' };
+  return { ok: true, apres: Math.round((on.t - t0) / 100) / 10, cpu: Number(on.cpu) || 0, t: 'OPTI JEUX a calmé le programme de test en ' + (Math.round((on.t - t0) / 100) / 10) + ' s (' + (Number(on.cpu) || 0) + ' % du processeur), puis le test a tout remis.' };
+};

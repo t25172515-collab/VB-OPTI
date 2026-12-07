@@ -747,6 +747,10 @@ static int fpsCmd(const std::vector<W>& a) {
         if (d30.size() >= 30) { std::sort(d30.begin(), d30.end()); ll = 1000.0 / d30[(size_t)(d30.size() * 0.99)]; } }
       LeaveCriticalSection(&g_fcs);
       if (has) { char o[120]; snprintf(o, sizeof(o), "{\"a\":\"live\",\"fps\":%.0f,\"low\":%.0f}", lf, ll); out(o); } }
+    { static int tic = 0; if (++tic % 5 == 0) { // diagnostic toutes les 5 s : combien d'images reçues, de quels programmes
+        size_t tot = 0, bn2 = 0; DWORD bp2 = 0; EnterCriticalSection(&g_fcs); for (auto& kv : g_fr) { tot += kv.second.size(); if (kv.second.size() > bn2) { bn2 = kv.second.size(); bp2 = kv.first; } }
+        size_t np = g_fr.size(); W tn = noms.count(bp2) ? noms[bp2] : W(); LeaveCriticalSection(&g_fcs);
+        char o[300]; snprintf(o, sizeof(o), "{\"a\":\"stat\",\"ev\":%llu,\"pids\":%llu,\"top\":\"%s\",\"tn\":%llu}", (unsigned long long)tot, (unsigned long long)np, jsonEsc(u8(tn).c_str()).c_str(), (unsigned long long)bn2); out(o); } }
     DWORD av = 0; if (!PeekNamedPipe(in, nullptr, 0, nullptr, &av, nullptr)) break;
     if (av) { char b[256]; DWORD n = 0; if (!ReadFile(in, b, sizeof(b), &n, nullptr) || n == 0) break; }
     Sleep(1000);
@@ -765,6 +769,14 @@ static int fpsCmd(const std::vector<W>& a) {
   return 0;
 }
 
+// ---- burn : charge le processeur pendant N secondes (sert uniquement au test d'OPTI JEUX, sous un nom de copie « vbtest-burn.exe »)
+static DWORD WINAPI burnThr(LPVOID p) { ULONGLONG fin = GetTickCount64() + (ULONGLONG)(uintptr_t)p * 1000; volatile double x = 1.0; while (GetTickCount64() < fin) { for (int i = 0; i < 200000; i++) x = x * 1.0000001 + 0.0000001; } return 0; }
+static int burnCmd(const std::vector<W>& a) {
+  int n = a.empty() ? 10 : _wtoi(a[0].c_str()); if (n < 1) n = 1; if (n > 30) n = 30;
+  HANDLE h[3]; for (int i = 0; i < 3; i++) h[i] = CreateThread(nullptr, 0, burnThr, (LPVOID)(uintptr_t)n, 0, nullptr);
+  WaitForMultipleObjects(3, h, TRUE, (DWORD)(n + 5) * 1000); out("{\"a\":\"fin\"}"); return 0;
+}
+
 int main() {
   int argc = 0;
   LPWSTR* av = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -773,7 +785,7 @@ int main() {
   std::vector<W> a;
   for (int i = 2; i < argc; i++) a.push_back(av[i]);
   int r = 1;
-  if (c == L"ver") { out("vbcore 13"); r = 0; }
+  if (c == L"ver") { out("vbcore 14"); r = 0; }
   else if (c == L"procs") r = procs();
   else if (c == L"regget" && a.size() == 2) r = regget(a[0], a[1]);
   else if (c == L"regset" && a.size() == 3) r = regset(a[0], a[1], a[2]);
@@ -789,6 +801,7 @@ int main() {
   else if (c == L"calme") r = calmeCmd(a);
   else if (c == L"gouv") r = gouvCmd(a);
   else if (c == L"fps") r = fpsCmd(a);
+  else if (c == L"burn") r = burnCmd(a);
   else if (c == L"jeuprio") r = jeuPrioCmd(a);
   else if (c == L"size") r = sizeCmd(a);
   else if (c == L"clean") r = cleanCmd(a);

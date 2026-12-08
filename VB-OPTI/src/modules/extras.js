@@ -39,18 +39,18 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   const WIFI = ['SCHEME_CURRENT', '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1', '12bbebe6-58d6-4636-95bb-3217ef867c1a'];
   const rd = (p, n) => ps(`$v=(Get-ItemProperty -Path 'Registry::${p}' -Name '${n}' -EA SilentlyContinue).'${n}';if($null -eq $v){'ABSENT'}else{$v}`).then(r => r.out.trim());
   const norm = (v) => { const n = Number(v); return Number.isFinite(n) && String(v).trim() !== '' ? (n < 0 ? n + 4294967296 : n) : String(v); };
-  const wr = (p, n, t, v) => ps(`reg add "${p}" /v "${n}" /t ${t} /d "${v}" /f`);
+  const wr = (p, n, t, v) => require('./powershell').regExe(['add', p, '/v', n, '/t', t, '/d', String(v), '/f']);
   // Réglages d'alimentation qui causent des micro-coupures : Wi-Fi, lien PCIe (carte graphique / SSD), USB, boost processeur
   const PW = [['wifi', WIFI[1], WIFI[2], 0], ['pcie', 'ee12f906-d277-404b-b6da-e5fa1a576df5', '501a4d13-42af-4429-9fd1-a8218c268e20', 0],
     ['usb', '2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226', 0], ['boost', '54533251-82be-4824-96c1-47b60b740d00', 'be337238-0d82-4146-a960-4f3749d470c7', 2], ['cores', '54533251-82be-4824-96c1-47b60b740d00', '0cc5b647-c1df-4637-891a-dec35c318583', 100]];
-  const pwLire = async (sub, st) => { const q = await ps(`powercfg /q SCHEME_CURRENT ${sub} ${st} 2>$null; exit 0`), m = /Current AC Power Setting Index:\s*0x([0-9a-f]+)/i.exec(q.out || ''); return q.ok && m ? parseInt(m[1], 16) : null; };
-  const pwEcrire = (sub, st, v) => ps(`powercfg /setacvalueindex SCHEME_CURRENT ${sub} ${st} ${v}`);
+  const pwLire = async (sub, st) => { const q = await require('./powershell').pcfg(`/q SCHEME_CURRENT ${sub} ${st}`), m = /Current AC Power Setting Index:\s*0x([0-9a-f]+)/i.exec(q.out || ''); return q.ok && m ? parseInt(m[1], 16) : null; };
+  const pwEcrire = (sub, st, v) => require('./powershell').pcfg(`/setacvalueindex SCHEME_CURRENT ${sub} ${st} ${v}`);
   const GPUK = 'HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences';
   async function sysStart(s) {
     const L = []; let ok = 0;
     for (const [p, n, t, v] of REG) { const o = await rd(p, n); if (norm(o) === norm(v)) continue; L.push({ p, n, t, o }); await wr(p, n, t, v); if (norm(await rd(p, n)) === norm(v)) ok++; }
     const pw = []; for (const [k, sub, st, v] of PW) { const o = await pwLire(sub, st); if (o !== null && o !== v) { pw.push({ k, sub, st, o }); await pwEcrire(sub, st, v); if ((await pwLire(sub, st)) === v) ok++; } }
-    if (pw.length) await ps('powercfg /setactive SCHEME_CURRENT');
+    if (pw.length) await require('./powershell').pcfg('/setactive SCHEME_CURRENT');
     // Réseau : Nagle et la fusion des paquets (RSC) ne sont plus touchés (gain nul sur les jeux en UDP, et risque de coupures)
     const rsc = null;
     // Le jeu utilise la carte graphique puissante (utile sur PC avec 2 cartes graphiques)
@@ -61,12 +61,12 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   }
   async function sysStop(s) {
     const x = (s && s.sys) || store.get('sysavant'); if (!x) return;
-    for (const { p, n, t, o } of x.L) { if (o === 'ABSENT') await ps(`reg delete "${p}" /v "${n}" /f`); else await wr(p, n, t, norm(o)); }
+    for (const { p, n, t, o } of x.L) { if (o === 'ABSENT') await require('./powershell').regExe(['delete', p, '/v', n, '/f']); else await wr(p, n, t, norm(o)); }
     for (const { sub, st, o } of x.pw || []) await pwEcrire(sub, st, o);
     if (x.wifi != null) await pwEcrire(WIFI[1], WIFI[2], x.wifi);
-    if ((x.pw || []).length || x.wifi != null) await ps('powercfg /setactive SCHEME_CURRENT');
+    if ((x.pw || []).length || x.wifi != null) await require('./powershell').pcfg('/setactive SCHEME_CURRENT');
     if (x.rsc) await ps('Set-NetOffloadGlobalSetting -ReceiveSegmentCoalescing Enabled -EA SilentlyContinue');
-    if (x.gpu) { if (x.gpu.o === 'ABSENT') await ps(`reg delete "${GPUK}" /v "${x.gpu.pth}" /f`); else await wr(GPUK, x.gpu.pth, 'REG_SZ', x.gpu.o); }
+    if (x.gpu) { if (x.gpu.o === 'ABSENT') await require('./powershell').regExe(['delete', GPUK, '/v', x.gpu.pth, '/f']); else await wr(GPUK, x.gpu.pth, 'REG_SZ', x.gpu.o); }
     store.set('sysavant', null); journal.ecrire('Mode sans délai : réglages système remis');
   }
   setTimeout(async () => { try { if (store.get('sysavant') && !cur) await sysStop(null); } catch {} }, 8000);
@@ -261,12 +261,12 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     },
     async autotest() {
       const t = [], add = (n, ok, bon, mal) => t.push({ n, ok, d: ok ? bon : mal });
-      const a = await ps('([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)');
+      const a = { out: (await require('./powershell').estAdmin()) ? 'True' : 'False' };
       add('Droits Administrateur', a.out === 'True', 'OK', 'Lance VB OPTI en administrateur, sinon certains réglages échoueront.');
       const p1 = await ps('1+1'); add('PowerShell', p1.out === '2', 'OK', 'PowerShell ne répond pas : la plupart des fonctions ne marcheront pas.');
       const w = await ps("New-Item 'HKCU:\\Software\\VBOPTI_TEST' -Force|Out-Null;$ok=Test-Path 'HKCU:\\Software\\VBOPTI_TEST';Remove-Item 'HKCU:\\Software\\VBOPTI_TEST' -EA SilentlyContinue;$ok");
       add('Écriture dans le registre', w.out === 'True', 'OK', 'Impossible : les réglages Windows ne pourront pas être appliqués.');
-      const pw = await ps('powercfg /getactivescheme'); add("Lecture du plan d'alimentation", /[0-9a-f]{8}-/i.test(pw.out), 'OK', 'powercfg ne répond pas : le plan d\'alimentation ne sera pas géré.');
+      const pw = await require('./powershell').pcfg('/getactivescheme'); add("Lecture du plan d'alimentation", /[0-9a-f]{8}-/i.test(pw.out), 'OK', 'powercfg ne répond pas : le plan d\'alimentation ne sera pas géré.');
       const sp = await ps('[bool](Get-CimInstance Win32_ShadowStorage -EA SilentlyContinue)'); add('Points de restauration (Protection du système)', sp.out === 'True', 'OK', 'Non configurée : active « Protection du système » dans Windows, sinon aucun point de restauration ne sera créé avant l\'optimisation.');
       const g = await ps("$c=(Get-Counter '\\GPU Engine(*engtype_3D)\\Utilization Percentage' -EA SilentlyContinue).CounterSamples;[bool]$c"); add('Jauge GPU', g.out === 'True', 'OK', 'Indisponible : la jauge GPU affichera n/d.');
       const tp = await si.cpuTemperature(); add('Température CPU', tp.main != null, 'OK', 'Non lisible (courant sur les CPU AMD) : affichée n/d.');
@@ -467,7 +467,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       if (!['HKCU', 'HKLM'].includes(h) || typeof n !== 'string' || !n || /["\r\n]/.test(n)) return 'Programme invalide.';
       const x = (await demLst()).find(y => y.h === h && y.n === n); if (!x) return "Programme introuvable dans la liste de Windows (il a peut-être été retiré).";
       const key = h + '\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
-      const w = await ps(`reg add "${key}" /v "${n}" /t REG_BINARY /d ${on ? '020000000000000000000000' : '030000000000000000000000'} /f`);
+      const w = await require('./powershell').regExe(['add', key, '/v', n, '/t', 'REG_BINARY', '/d', on ? '020000000000000000000000' : '030000000000000000000000', '/f']);
       if (!w.ok) { journal.ecrire('Démarrage ' + n + ' : ' + (w.err || w.out)); return h === 'HKLM' ? "Windows refuse : ce programme est pour tous les utilisateurs, il faut lancer VB OPTI en administrateur." : 'Windows a refusé la modification (détails dans le journal).'; }
       const y = (await demLst()).find(z => z.h === h && z.n === n); // relecture : vérifie que Windows a bien pris le changement
       if (!y || y.on !== !!on) { journal.ecrire('Démarrage ' + n + ' : écrit mais relu ' + (y ? y.on : 'absent')); return "Windows n'a pas pris le changement en compte."; }

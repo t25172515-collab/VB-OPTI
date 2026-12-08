@@ -45,6 +45,11 @@ exports.procs = async () => { const o = await run(['procs'], 10000); return o ==
 exports.regget = async (p, n) => { const o = await run(['regget', p, n], 8000); return o === null ? null : o.trim(); };
 exports.regset = async (p, n, v) => { if (!nombreOk(v)) return null; const o = await run(['regset', p, n, String(Number(v))], 8000); return o === null ? null : true; };
 exports.regdel = async (p, n) => { const o = await run(['regdel', p, n], 8000); return o === null ? null : true; };
+exports.regsetsz = async (p, n, v) => { const o = await run(['regsetsz', p, n, String(v)], 8000); return o === null ? null : true; };
+exports.regsetbin = async (p, n, hex) => { if (!/^([0-9A-Fa-f]{2},)*[0-9A-Fa-f]{2}$/.test(String(hex))) return null; const o = await run(['regsetbin', p, n, String(hex)], 8000); return o === null ? null : true; };
+exports.reggetbin = async (p, n) => { const o = await run(['reggetbin', p, n], 8000); return o === null ? null : o.trim(); };
+exports.nagle = async (mode) => { const o = await run(['nagle', mode], 10000); return o === null ? null : o.trim() || true; };
+exports.spi = async (t1, t2, acc) => { const o = await run(['spi', String(t1), String(t2), String(acc)], 8000); return o === null ? null : true; };
 exports.size = async (l) => { const o = await run(['size', ...l], 120000); return o === null ? null : Number(o.trim()) || 0; };
 exports.clean = async (l) => { const o = await run(['clean', ...l], 300000); return o === null ? null : Number(o.trim()) || 0; };
 // ---- FPS Boost : priorités et applications ----

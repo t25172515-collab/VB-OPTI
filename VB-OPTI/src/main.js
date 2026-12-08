@@ -115,8 +115,8 @@ const adapte = () => { const M = API.machineCache && API.machineCache(); if (M) 
 const API = {
   win: (a) => { if (a === 'min') win.minimize(); if (a === 'max') win.isMaximized() ? win.unmaximize() : win.maximize(); if (a === 'close') { if ((store.get('prefs') || {}).tray && !quitting) win.hide(); else app.quit(); } },
   async init() {
-    const [a, sp] = await Promise.all([ps('([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)'), specs()]);
-    return { consent: store.get('consent') === 2, prenom: store.get('prenom') || os.userInfo().username, admin: a.out === 'True', specs: sp };
+    const [adm, sp] = await Promise.all([require('./modules/powershell').estAdmin(), specs()]);
+    return { consent: store.get('consent') === 2, prenom: store.get('prenom') || os.userInfo().username, admin: adm, specs: sp };
   },
   consent: () => store.set('consent', 2),
   refuser: () => app.quit(),

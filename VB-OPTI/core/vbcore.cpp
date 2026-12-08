@@ -105,6 +105,105 @@ static int regdel(const W& p, const W& n) {
   return 0;
 }
 
+
+// ---------- Registre : texte, binaire, réseau (Nagle), souris ----------
+static int regsetsz(const W& p, const W& n, const W& val) {
+  HKEY root; W sub;
+  if (!parseKey(p, root, sub)) { err("cle invalide"); return 2; }
+  HKEY k; DWORD disp = 0;
+  LONG r = RegCreateKeyExW(root, sub.c_str(), 0, nullptr, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &k, &disp);
+  if (r != ERROR_SUCCESS) { err("ouverture refusee (" + std::to_string((long)r) + ")"); return 2; }
+  r = RegSetValueExW(k, n.c_str(), 0, REG_SZ, (const BYTE*)val.c_str(), (DWORD)((val.size() + 1) * sizeof(wchar_t)));
+  RegCloseKey(k);
+  if (r != ERROR_SUCCESS) { err("ecriture refusee (" + std::to_string((long)r) + ")"); return 2; }
+  return 0;
+}
+static int regsetbin(const W& p, const W& n, const W& hex) {
+  HKEY root; W sub;
+  if (!parseKey(p, root, sub)) { err("cle invalide"); return 2; }
+  std::vector<BYTE> b; W cur;
+  for (size_t i = 0; i <= hex.size(); i++) {
+    if (i == hex.size() || hex[i] == L',') {
+      if (cur.empty()) { err("valeur invalide"); return 2; }
+      wchar_t* fin = nullptr; unsigned long x = wcstoul(cur.c_str(), &fin, 16);
+      if ((fin && *fin) || x > 255) { err("valeur invalide"); return 2; }
+      b.push_back((BYTE)x); cur.clear();
+    } else cur += hex[i];
+  }
+  HKEY k; DWORD disp = 0;
+  LONG r = RegCreateKeyExW(root, sub.c_str(), 0, nullptr, 0, KEY_SET_VALUE | KEY_WOW64_64KEY, nullptr, &k, &disp);
+  if (r != ERROR_SUCCESS) { err("ouverture refusee (" + std::to_string((long)r) + ")"); return 2; }
+  r = RegSetValueExW(k, n.c_str(), 0, REG_BINARY, b.data(), (DWORD)b.size());
+  RegCloseKey(k);
+  if (r != ERROR_SUCCESS) { err("ecriture refusee (" + std::to_string((long)r) + ")"); return 2; }
+  return 0;
+}
+static int reggetbin(const W& p, const W& n) {
+  HKEY root; W sub;
+  if (!parseKey(p, root, sub)) { err("cle invalide"); return 2; }
+  HKEY k;
+  if (RegOpenKeyExW(root, sub.c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) return 0;
+  DWORD type = 0, size = 0;
+  if (RegQueryValueExW(k, n.c_str(), nullptr, &type, nullptr, &size) == ERROR_SUCCESS && type == REG_BINARY && size > 0) {
+    std::vector<BYTE> b(size); DWORD sz = size;
+    if (RegQueryValueExW(k, n.c_str(), nullptr, &type, b.data(), &sz) == ERROR_SUCCESS) {
+      std::string o; char t[8];
+      for (DWORD i = 0; i < sz; i++) { snprintf(t, sizeof t, i ? ",%02X" : "%02X", b[i]); o += t; }
+      out(o);
+    }
+  }
+  RegCloseKey(k);
+  return 0;
+}
+// Nagle : interfaces réseau actives (adresse IP présente)
+static bool ifActive(HKEY k) {
+  wchar_t b[256]; DWORD sz = sizeof b, type = 0;
+  if (RegQueryValueExW(k, L"DhcpIPAddress", nullptr, &type, (LPBYTE)b, &sz) == ERROR_SUCCESS && (type == REG_SZ || type == REG_MULTI_SZ) && b[0]) return true;
+  sz = sizeof b; type = 0;
+  if (RegQueryValueExW(k, L"IPAddress", nullptr, &type, (LPBYTE)b, &sz) == ERROR_SUCCESS && (type == REG_SZ || type == REG_MULTI_SZ) && b[0] && W(b) != L"0.0.0.0") return true;
+  return false;
+}
+static int nagleCmd(const std::vector<W>& a) {
+  if (a.size() != 1) { err("usage: nagle get|on|off"); return 2; }
+  HKEY base;
+  if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces", 0, KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY, &base) != ERROR_SUCCESS) { if (a[0] == L"get") out("False"); return 0; }
+  int actifs = 0, bons = 0, echecs = 0;
+  wchar_t name[256];
+  for (DWORD i = 0;; i++) {
+    DWORD ln = 256;
+    if (RegEnumKeyExW(base, i, name, &ln, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+    HKEY k;
+    REGSAM acc = KEY_QUERY_VALUE | KEY_WOW64_64KEY;
+    if (a[0] != L"get") acc |= KEY_SET_VALUE;
+    if (RegOpenKeyExW(base, name, 0, acc, &k) != ERROR_SUCCESS) { if (a[0] != L"get") echecs++; continue; }
+    if (a[0] == L"off") {
+      RegDeleteValueW(k, L"TcpAckFrequency"); RegDeleteValueW(k, L"TCPNoDelay");
+    } else if (ifActive(k)) {
+      actifs++;
+      if (a[0] == L"on") {
+        DWORD v = 1;
+        if (RegSetValueExW(k, L"TcpAckFrequency", 0, REG_DWORD, (const BYTE*)&v, sizeof v) != ERROR_SUCCESS || RegSetValueExW(k, L"TCPNoDelay", 0, REG_DWORD, (const BYTE*)&v, sizeof v) != ERROR_SUCCESS) echecs++;
+      } else {
+        DWORD v1 = 0, v2 = 0, sz = 4, type = 0;
+        bool ok1 = RegQueryValueExW(k, L"TcpAckFrequency", nullptr, &type, (LPBYTE)&v1, &sz) == ERROR_SUCCESS && v1 == 1;
+        sz = 4; bool ok2 = RegQueryValueExW(k, L"TCPNoDelay", nullptr, &type, (LPBYTE)&v2, &sz) == ERROR_SUCCESS && v2 == 1;
+        if (ok1 && ok2) bons++;
+      }
+    }
+    RegCloseKey(k);
+  }
+  RegCloseKey(base);
+  if (a[0] == L"get") out(actifs > 0 && bons == actifs ? "True" : "False");
+  return echecs ? 2 : 0;
+}
+static int spiCmd(const std::vector<W>& a) {
+  if (a.size() != 3) { err("usage: spi <seuil1> <seuil2> <accel>"); return 2; }
+  int v[3];
+  for (int i = 0; i < 3; i++) { wchar_t* fin = nullptr; long x = wcstol(a[i].c_str(), &fin, 10); if (a[i].empty() || (fin && *fin) || x < 0 || x > 20) { err("valeur invalide"); return 2; } v[i] = (int)x; }
+  if (!SystemParametersInfoW(SPI_SETMOUSE, 0, v, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE)) { err("SystemParametersInfo a echoue"); return 2; }
+  return 0;
+}
+
 // ---------- Processus ----------
 static int procs() {
   HANDLE s = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -818,12 +917,17 @@ int main() {
   std::vector<W> a;
   for (int i = 2; i < argc; i++) a.push_back(av[i]);
   int r = 1;
-  if (c == L"ver") { out("vbcore 16"); r = 0; }
+  if (c == L"ver") { out("vbcore 17"); r = 0; }
   else if (c == L"procs") r = procs();
   else if (c == L"mesure") r = mesureCmd(a);
   else if (c == L"regget" && a.size() == 2) r = regget(a[0], a[1]);
   else if (c == L"regset" && a.size() == 3) r = regset(a[0], a[1], a[2]);
   else if (c == L"regdel" && a.size() == 2) r = regdel(a[0], a[1]);
+  else if (c == L"regsetsz" && a.size() == 3) r = regsetsz(a[0], a[1], a[2]);
+  else if (c == L"regsetbin" && a.size() == 3) r = regsetbin(a[0], a[1], a[2]);
+  else if (c == L"reggetbin" && a.size() == 2) r = reggetbin(a[0], a[1]);
+  else if (c == L"nagle") r = nagleCmd(a);
+  else if (c == L"spi") r = spiCmd(a);
   else if (c == L"prio") r = prioCmd(a);
   else if (c == L"fond") r = fondCmd(a);
   else if (c == L"setprio") r = setPrioCmd(a);

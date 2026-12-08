@@ -1,5 +1,6 @@
 // Latence système : gigue du planificateur Windows (mesure) + mode MSI de la carte graphique (lecture / réglage avec sauvegarde)
 const { Worker } = require('worker_threads');
+const core = require('./core');
 const { ps } = require('./powershell');
 const store = require('./stockage');
 const journal = require('./journal');
@@ -34,10 +35,10 @@ exports.msiSet = async ({ id, on } = {}) => {
   if (on) {
     if (g.msi === 1) return { ok: true, deja: true, t: 'MSI est déjà actif sur cette carte : rien à changer.' };
     if (!(id in sv)) { sv[id] = g.msi; store.set('msiAvant', sv); }
-    await ps(`$k='${BASE(id)}';if(-not(Test-Path $k)){New-Item -Path $k -Force|Out-Null};Set-ItemProperty -Path $k -Name MSISupported -Value 1 -Type DWord`);
+    if (!(await core.regset(BASE(id), 'MSISupported', 1))) await ps(`$k='${BASE(id)}';if(-not(Test-Path $k)){New-Item -Path $k -Force|Out-Null};Set-ItemProperty -Path $k -Name MSISupported -Value 1 -Type DWord`);
   } else {
     if (!(id in sv)) return { ok: true, deja: true, t: 'Rien à remettre : aucune modification faite par VB OPTI.' };
-    if (sv[id] === -1) await ps(`Remove-ItemProperty -Path '${BASE(id)}' -Name MSISupported -EA SilentlyContinue`); else await ps(`Set-ItemProperty -Path '${BASE(id)}' -Name MSISupported -Value ${Number(sv[id]) === 1 ? 1 : 0} -Type DWord`);
+    if (sv[id] === -1) { if (!(await core.regdel(BASE(id), 'MSISupported'))) await ps(`Remove-ItemProperty -Path '${BASE(id)}' -Name MSISupported -EA SilentlyContinue`); } else if (!(await core.regset(BASE(id), 'MSISupported', Number(sv[id]) === 1 ? 1 : 0))) await ps(`Set-ItemProperty -Path '${BASE(id)}' -Name MSISupported -Value ${Number(sv[id]) === 1 ? 1 : 0} -Type DWord`);
     delete sv[id]; store.set('msiAvant', sv);
   }
   const n = (await exports.msiEtat()).find(x => x.id === id);
@@ -53,11 +54,11 @@ exports.mpoSet = async ({ off } = {}) => {
   if (off) {
     if (e.desactive) return { ok: true, t: 'MPO est déjà désactivé.' };
     if (store.get('mpoAvant') === undefined || store.get('mpoAvant') === null) store.set('mpoAvant', e.valeur === null ? 'ABSENT' : e.valeur);
-    await ps(`Set-ItemProperty -Path '${DWM}' -Name OverlayTestMode -Value 5 -Type DWord`);
+    if (!(await core.regset(DWM, 'OverlayTestMode', 5))) await ps(`Set-ItemProperty -Path '${DWM}' -Name OverlayTestMode -Value 5 -Type DWord`);
   } else {
     const o = store.get('mpoAvant');
-    if (o === undefined || o === null) { if (!e.desactive) return { ok: true, t: 'Rien à remettre : MPO n\'a pas été modifié par VB OPTI.' }; await ps(`Remove-ItemProperty -Path '${DWM}' -Name OverlayTestMode -EA SilentlyContinue`); }
-    else if (o === 'ABSENT') await ps(`Remove-ItemProperty -Path '${DWM}' -Name OverlayTestMode -EA SilentlyContinue`); else await ps(`Set-ItemProperty -Path '${DWM}' -Name OverlayTestMode -Value ${Number(o) | 0} -Type DWord`);
+    if (o === undefined || o === null) { if (!e.desactive) return { ok: true, t: 'Rien à remettre : MPO n\'a pas été modifié par VB OPTI.' }; (await core.regdel(DWM, 'OverlayTestMode') || await ps(`Remove-ItemProperty -Path '${DWM}' -Name OverlayTestMode -EA SilentlyContinue`)); }
+    else if (o === 'ABSENT') (await core.regdel(DWM, 'OverlayTestMode') || await ps(`Remove-ItemProperty -Path '${DWM}' -Name OverlayTestMode -EA SilentlyContinue`)); else (await core.regset(DWM, 'OverlayTestMode', Number(o) | 0) || await ps(`Set-ItemProperty -Path '${DWM}' -Name OverlayTestMode -Value ${Number(o) | 0} -Type DWord`));
     store.set('mpoAvant', null);
   }
   const n = await exports.mpoEtat(); journal.ecrire('MPO ' + (off ? 'désactivé' : 'remis') + ' (redémarrage nécessaire)');

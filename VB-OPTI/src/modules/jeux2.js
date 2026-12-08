@@ -34,7 +34,8 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
   const valeur = (c, txt, k) => { const m = txt.match(c.type === 'xml' ? reXml(k) : reIni(k)); return m ? m[2] : null; };
   const poser = (c, txt, k, v) => txt.replace(c.type === 'xml' ? reXml(k) : reIni(k), (m, a, _o, b) => a + v + (b || ''));
   const meme = (a, b) => String(a).toLowerCase() === String(b).toLowerCase() || (!isNaN(a) && !isNaN(b) && Number(a) === Number(b));
-  const tl = () => new Promise(r => exec('tasklist /fo csv /nh', { windowsHide: true, maxBuffer: 1e7 }, (e, o) => r((o || '').split('\n').map(l => (l.split('","')[0] || '').replace(/"/g, '').toLowerCase()).filter(Boolean))));
+  const tl1 = () => new Promise(r => exec('tasklist /fo csv /nh', { windowsHide: true, maxBuffer: 1e7 }, (e, o) => r((o || '').split('\n').map(l => (l.split('","')[0] || '').replace(/"/g, '').toLowerCase()).filter(Boolean))));
+  const tl = async () => { const l = await require('./core').procs(); return l ? l.map(x => x.toLowerCase()) : tl1(); };
   const enCours = async (nom) => { const g = GAMES.find(x => x.nom === nom); if (!g) return false; return (await tl()).some(n => GAMES.match(g, n)); };
   const bak = (g) => path.join(app.getPath('userData'), 'sauvegardes-graphiques', g.replace(/\W/g, '_') + '.bak');
 

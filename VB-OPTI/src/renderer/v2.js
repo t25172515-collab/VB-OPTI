@@ -95,7 +95,7 @@ P.dash = async () => {
   const titre = n === 0 ? 'Ton PC est prêt.' : n === 1 ? '1 point à régler.' : n + ' points à régler.';
   const calmes = g ? (g.actif ? g.calmes.length : (g.dern ? g.dern.calmes.length : 0)) : 0;
   $('#page').innerHTML = `<div class="v2h"><small>SCORE ${s.score} / 100</small><h1>${titre}</h1><button class="b1 go" id="v2opt">Optimiser</button>
-    <div class="st"><div>Calmés<b>${calmes}</b></div><div>Processeur<b id="v2c">…</b></div><div>Dernière partie<b>${der ? Math.max(1, Math.round((der.fin - der.debut) / 60000)) + ' min' : '—'}</b></div></div>
+    <div class="st"><div>Calmés<b>${calmes}</b></div><div>Processeur<b id="v2c">…</b></div><div>Mémoire<b id="v2r">…</b></div><div>Carte graphique<b id="v2g">…</b></div><div>Réglages en place<b>${(s.checks || []).length - n} / ${(s.checks || []).length}</b></div><div>Dernière partie<b>${der ? Math.max(1, Math.round((der.fin - der.debut) / 60000)) + ' min' : '—'}</b></div></div>
     ${(s.redem || []).length ? `<div class="al2">↻ Redémarre ton PC pour finir : ${s.redem.map(E).join(', ')}</div>` : ''}${n ? `<div class="al2">${E(mal[0].l)}</div>` : ''}</div>`;
   { const el = document.querySelectorAll('.v2h .st b'); // les chiffres montent en douceur
     el.forEach(b => { const m = String(b.textContent).match(/^(\d+)(.*)$/); if (!m) return; const to = Number(m[1]), suf = m[2], t0 = performance.now(); b.textContent = '0' + suf;
@@ -107,7 +107,7 @@ P.dash = async () => {
     const p = await api('plan'); if (!p.length) return modal('Déjà optimisé', '<p>Aucun changement nécessaire.</p>', 'OK', '');
     if (!await modal('Voici ce qui va être modifié', `<ul>${p.map(x => `<li>${OPT[x.k].t} : ${lib(x.k, x.de)} → <b>${lib(x.k, x.a)}</b></li>`).join('')}</ul><p class="mut">Réversible avec « Tout remettre comme avant » (menu Plus).</p>`, 'Appliquer')) return;
     const r = await api('optimiser'); await modal('Terminé', `<p>${r.simu ? 'Simulation : ' + r.n + ' réglage(s) auraient été appliqués.' : r.n + ' réglage(s) appliqué(s) et vérifié(s).'}</p>`, 'OK', ''); go('dash'); };
-  let occ = false; const tick = async () => { if (occ || document.hidden) return; occ = true; try { const l = await api('live'); const e = $('#v2c'); if (e) e.textContent = l.cpu + ' %'; } catch {} occ = false; };
+  let occ = false; const tick = async () => { if (occ || document.hidden) return; occ = true; try { const l = await api('live'); const e = $('#v2c'); if (e) e.textContent = l.cpu + ' %'; const r = $('#v2r'); if (r) r.textContent = l.ram + ' %'; const g2 = $('#v2g'); if (g2) g2.textContent = l.gpu == null ? 'n/d' : l.gpu + ' %'; } catch {} occ = false; };
   tick(); timer = setInterval(tick, 2500);
 };
 
@@ -262,3 +262,25 @@ const lat1 = P.lat; P.lat = async function () { await lat1.apply(this, arguments
   document.addEventListener('visibilitychange', () => { clearTimeout(t);
     if (document.hidden) t = setTimeout(() => { try { for (const k in CACHE) delete CACHE[k]; const pg = document.getElementById('page'); if (pg) pg.innerHTML = ''; vide = true; } catch {} }, 60000);
     else if (vide) { vide = false; try { go(PAGE); } catch {} setTimeout(chauffe, 800); } }); }
+
+// ---- Chiffres importants en haut de chaque page principale (même présentation que l'accueil)
+(() => {
+  const min = p => p ? Math.max(1, Math.round((p.fin - p.debut) / 60000)) + ' min' : '—';
+  const DATA = {
+    lat: async () => { const [H, M, MP] = await Promise.all([api('latSysHist').catch(() => []), api('msiEtat').catch(() => []), api('mpoEtat').catch(() => null)]), d = H[H.length - 1], g = (M || [])[0];
+      return [['Gigue (99 %)', d ? d.p99 + ' ms' : '—'], ['Pics > 2 ms', d ? String(d.pics) : '—'], ['MSI carte graphique', g ? (g.msi === 1 ? 'Actif' : 'Inactif') : 'n/d'], ['MPO', MP ? (MP.desactive ? 'Désactivé' : 'Activé') : 'n/d']]; },
+    opti: async () => { const [g, pa, f] = await Promise.all([api('gouvEtat').catch(() => null), api('parties').catch(() => []), api('fpsGet').catch(() => ({}))]), d = (pa || [])[pa.length - 1];
+      return [['OPTI JEUX', f && f.actif ? 'Actif' : 'Inactif'], ['Calmés', String(g ? (g.actif ? (g.calmes || []).length : (g.dern ? g.dern.calmes.length : 0)) : 0)], ['Sans délai', f && f.lat ? 'Actif' : 'Inactif'], ['Dernière partie', min(d)]]; },
+    jouer: async () => { const [gi, pa] = await Promise.all([api('grInfo').catch(() => []), api('parties').catch(() => [])]), d = (pa || [])[pa.length - 1];
+      return [['Jeux détectés', String((gi || []).filter(x => x.detecte).length)], ['Dernière partie', min(d)], ['Dernier jeu', d && d.jeu ? d.jeu : '—'], ['Parties suivies', String((pa || []).length)]]; },
+    smart: async () => { const s = await api('etat'), c = s.checks || [], ok = c.filter(x => x.ok).length;
+      return [['Réglages en place', ok + ' / ' + c.length], ['Score', s.score + ' / 100'], ['À régler', String(c.length - ok)], ['Redémarrage', (s.redem || []).length ? 'Nécessaire' : 'Non']]; }
+  };
+  for (const k of Object.keys(DATA)) { const o = P[k]; if (!o) continue;
+    P[k] = async function () { const r = await o.apply(this, arguments);
+      try { const pg = document.getElementById('page'); if (!pg || PAGE !== k || pg.querySelector('.st2')) return r;
+        const it = await DATA[k](); if (PAGE !== k || pg.querySelector('.st2')) return r;
+        const el = document.createElement('div'); el.className = 'st2'; el.innerHTML = it.map(([a, b]) => `<div>${E(a)}<b>${E(b)}</b></div>`).join('');
+        const t = pg.querySelector('.top, h1, .ojhd'); if (t && t.parentNode === pg) t.after(el); else pg.prepend(el); } catch {}
+      return r; }; }
+})();

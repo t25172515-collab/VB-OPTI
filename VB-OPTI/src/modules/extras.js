@@ -8,6 +8,7 @@ const MC = { v: null, p: null }, MAT = { t: 0, v: null }, BD = { t: 0, v: null, 
 module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify }) => {
   const esc = (s) => String(s).replace(/'/g, "''");
   const J = async (cmd) => { const r = await ps(cmd); if (!r.out) return []; try { const v = JSON.parse(r.out); return Array.isArray(v) ? v : [v]; } catch { return []; } };
+  const T_DEMARRE = Date.now();
   const APPS = ['chrome', 'msedge', 'firefox', 'opera', 'brave', 'Spotify', 'OneDrive', 'ms-teams', 'Teams', 'EpicGamesLauncher', 'Discord', 'Skype', 'Dropbox', 'GoogleDriveFS'];
   const DNS = { cloudflare: ['1.1.1.1', '1.0.0.1'], google: ['8.8.8.8', '8.8.4.4'], quad9: ['9.9.9.9', '149.112.112.112'] };
   const DIRS = { 'Téléchargements': '$env:USERPROFILE\\Downloads', Documents: '$env:USERPROFILE\\Documents', Bureau: '$env:USERPROFILE\\Desktop', 'Vidéos': '$env:USERPROFILE\\Videos', Images: '$env:USERPROFILE\\Pictures', 'AppData Local': '$env:LOCALAPPDATA', Temp: '$env:TEMP' };
@@ -186,6 +187,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       if (API.proOk && !API.proOk() && !cur) return; // PRO + : sans le rôle Discord, aucune action automatique
       const c = FL(); if (!c.actif && !c.suivi && !c.lat && !c.conc && !c.alerte && !cur) return;
       if (cur && (tickJeu = !tickJeu)) return; // en jeu : une vérification toutes les 10 s au lieu de 5 s
+      if (!cur && Date.now() - T_DEMARRE < 90000) return; // pas d'action pendant que Windows et l'appli démarrent : le PC reste fluide
       const names = await tl(), g = GAMES.find(x => names.some(n => GAMES.match(x, n)));
       if (g && cur && (c.suivi || c.actif || c.lat || c.alerte)) { try { let r = await core.mesure(false).catch(() => null); if (!r) { const [l, m] = await Promise.all([si.currentLoad(), si.mem()]); r = { cpu: l.currentLoad, ram: m.active / m.total * 100 }; } (cur.sm = cur.sm || []).push({ cpu: Math.round(r.cpu), ram: Math.round(r.ram) }); if (cur.sm.length > 2000) cur.sm.shift(); } catch {} }
       if (g && cur && (c.actif || c.lat) && FL().purgeMem === true && Date.now() - (cur.sb || 0) > 30000) { cur.sb = Date.now(); await memoire(false); } // désactivé par défaut : vider le cache mémoire de Windows provoque des saccades (mythe)

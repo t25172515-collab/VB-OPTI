@@ -69,8 +69,8 @@
   // 6) Mesure de fluidité : combien d'images par seconde l'interface affiche vraiment (plafonné par la fréquence de ton écran)
   const m = document.getElementById('fpsm');
   const mesure = () => new Promise(r => { let n = 0; const t0 = performance.now(); const f = t => { n++; if (t - t0 < 500) requestAnimationFrame(f); else r(Math.round(n * 1000 / (t - t0))); }; requestAnimationFrame(f); });
-  window.vbFluidite = async () => { const v = await mesure(); if (m) m.innerHTML = `<b>${v}</b> FPS`; return v; };
-  setTimeout(window.vbFluidite, 1500); setInterval(() => { if (!document.hidden && !document.documentElement.classList.contains('enjeu')) window.vbFluidite(); }, 12000); // mesure rare, jamais en arrière-plan ni en jeu
+  window.vbFluidite = async () => { const v = await mesure(); return v; };
+  if (m) m.remove(); // plus de compteur en haut : la mesure se lance seulement à la demande (page Fluidité)
 
   // 7) Indicateur du menu qui glisse vers la page choisie + entrée en cascade du menu
   const nav = document.getElementById('nav');

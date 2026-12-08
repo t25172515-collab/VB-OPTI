@@ -295,7 +295,7 @@ static int fondCmd(const std::vector<W>& a) {
       DWORD avant = GetPriorityClass(h);
       const char* nom = classeNom(avant);
       if (nom && SetPriorityClass(h, cible)) {
-        if (pass == 0) EmptyWorkingSet(h); // vide la mémoire de travail de l'appli en fond (elle la reprend si besoin)
+        // (plus de vidage de la mémoire de travail : au démarrage de Windows ça saturait le disque et le PC se figeait)
         if (!premier) o += ",";
         o += "{\"i\":" + std::to_string((unsigned long)p.pid) + ",\"p\":\"" + nom + "\"}";
         premier = false;
@@ -818,7 +818,7 @@ int main() {
   std::vector<W> a;
   for (int i = 2; i < argc; i++) a.push_back(av[i]);
   int r = 1;
-  if (c == L"ver") { out("vbcore 15"); r = 0; }
+  if (c == L"ver") { out("vbcore 16"); r = 0; }
   else if (c == L"procs") r = procs();
   else if (c == L"mesure") r = mesureCmd(a);
   else if (c == L"regget" && a.size() == 2) r = regget(a[0], a[1]);

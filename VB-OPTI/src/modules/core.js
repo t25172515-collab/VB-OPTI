@@ -50,6 +50,8 @@ exports.regsetbin = async (p, n, hex) => { if (!/^([0-9A-Fa-f]{2},)*[0-9A-Fa-f]{
 exports.reggetbin = async (p, n) => { const o = await run(['reggetbin', p, n], 8000); return o === null ? null : o.trim(); };
 exports.nagle = async (mode) => { const o = await run(['nagle', mode], 10000); return o === null ? null : o.trim() || true; };
 exports.spi = async (t1, t2, acc) => { const o = await run(['spi', String(t1), String(t2), String(acc)], 8000); return o === null ? null : true; };
+exports.ping = async (h, n, ms) => { if (!/^[A-Za-z0-9.\-]{1,100}$/.test(String(h))) return null; const o = await run(['ping', String(h), String(n || 4), String(ms || 2000)], (Number(n || 4) * (Number(ms || 2000) + 200)) + 5000); return o === null ? null : String(o).trim().split(',').filter(Boolean).map(Number); };
+exports.hz = async () => { const o = await run(['hz'], 5000); const v = o === null ? 0 : Number(String(o).trim()); return v >= 24 && v <= 1000 ? v : null; };
 exports.size = async (l) => { const o = await run(['size', ...l], 120000); return o === null ? null : Number(o.trim()) || 0; };
 exports.clean = async (l) => { const o = await run(['clean', ...l], 300000); return o === null ? null : Number(o.trim()) || 0; };
 // ---- FPS Boost : priorités et applications ----
@@ -119,3 +121,10 @@ exports.testGouv = async () => {
   if (!on) return { ok: false, t: 'Le programme de test a chargé le processeur mais OPTI JEUX ne l\'a pas calmé en 20 s.' };
   return { ok: true, apres: Math.round((on.t - t0) / 100) / 10, cpu: Number(on.cpu) || 0, t: 'OPTI JEUX a calmé le programme de test en ' + (Math.round((on.t - t0) / 100) / 10) + ' s (' + (Number(on.cpu) || 0) + ' % du processeur), puis le test a tout remis.' };
 };
+
+// ---- Fondation (vbcore 19) : détection du matériel, journal des valeurs d'origine, Tout annuler, point de restauration natif
+exports.hw = async () => { const o = await run(['hw'], 8000); if (o === null) return null; try { return JSON.parse(o); } catch { return null; } };
+exports.jset = async (id, cle, nom, type, val) => { const o = await run(['jset', String(id), cle, nom, type === 'S' ? 'S' : 'D', String(val)], 10000); return o === null ? null : true; };
+exports.jundo = async (id) => { const o = await run(['jundo', id || 'tout'], 60000); if (o === null) return null; try { return JSON.parse(o); } catch { return null; } };
+exports.jlist = async () => { const o = await run(['jlist'], 8000); if (o === null) return null; try { return JSON.parse(o); } catch { return null; } };
+exports.restore = async (desc) => { const o = await run(['restore', String(desc || 'VB OPTI')], 90000); return o === null ? null : /^ok/.test(String(o).trim()); };

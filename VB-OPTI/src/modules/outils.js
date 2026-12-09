@@ -70,7 +70,7 @@ module.exports = ({ ps, store, API }) => {
         const buf = Buffer.from(await d.arrayBuffer()); if (buf.length < 200000 || buf.slice(0, 2).toString() !== 'PK') return { ok: false, t: "Le fichier téléchargé n'est pas une archive valide." };
         const dir = LHM(); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
         const zip = path.join(dir, 'lhm.zip'); fs.writeFileSync(zip, buf);
-        const ex = await ps(`Expand-Archive -LiteralPath '${esq(zip)}' -DestinationPath '${esq(dir)}' -Force`); try { fs.unlinkSync(zip); } catch {}
+        let ex = await require('./powershell').dezipper(zip, dir); if (!ex.ok) ex = await ps(`Expand-Archive -LiteralPath '${esq(zip)}' -DestinationPath '${esq(dir)}' -Force`); try { fs.unlinkSync(zip); } catch {}
         if (!ex.ok || !lhmDll()) return { ok: false, t: "Archive téléchargée mais illisible (LibreHardwareMonitorLib.dll introuvable)." };
         journal.ecrire('LibreHardwareMonitor installé : ' + a.name); return { ok: true, v: j.tag_name || '' };
       } catch (e) { journal.ecrire('LibreHardwareMonitor : ' + e.message); return { ok: false, t: 'Pas de connexion à Internet, ou GitHub est inaccessible.' }; }

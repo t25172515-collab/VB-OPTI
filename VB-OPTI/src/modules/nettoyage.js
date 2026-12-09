@@ -20,7 +20,7 @@ exports.scan = async (k) => {
 };
 const vider0 = async (k) => { if (k !== 'corbeille' && D[k]) { const n = await core.clean(liste(k)); if (n !== null) return; } return vider1(k); };
 const vider1 = (k) => k === 'corbeille' ? ps('Clear-RecycleBin -Force -EA SilentlyContinue') : !D[k] ? Promise.resolve() : ps(`foreach($d in @(${D[k]})){if(Test-Path $d){Get-ChildItem $d -Force -EA SilentlyContinue|Remove-Item -Recurse -Force -EA SilentlyContinue}}`);
-exports.ping = async () => Number((await ps('(Test-Connection 1.1.1.1 -Count 4 | Measure-Object ResponseTime -Average).Average')).out) || null;
+exports.ping = async () => { const nat = await require('./core').ping('1.1.1.1', 4, 2000); if (nat) return nat.length ? Math.round(nat.reduce((x, y) => x + y, 0) / nat.length) : null; return Number((await ps('(Test-Connection 1.1.1.1 -Count 4 | Measure-Object ResponseTime -Average).Average')).out) || null; };
 
 exports.vider = (k) => simu.actif() ? (simu.note('nettoyage ' + k), Promise.resolve()) : vider0(k);
 

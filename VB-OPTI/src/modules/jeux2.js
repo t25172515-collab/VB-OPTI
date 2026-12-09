@@ -86,18 +86,23 @@ module.exports = ({ ps, si, store, API, GAMES }) => {
 
     // ---------- 5) Mode concentration (notifications Windows coupées PENDANT un jeu seulement) ----------
     async concStart() {
+      const core1 = require('./core');
       if (simu.actif()) { simu.note('mode concentration activé'); return true; }
       if (store.get('conc')) return true;
       const K = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings";
+      const cv = await core1.regget(K, 'NOC_GLOBAL_SETTING_TOASTS_ENABLED');
+      if (cv !== null && (await core1.regset(K, 'NOC_GLOBAL_SETTING_TOASTS_ENABLED', 0))) { store.set('conc', { orig: cv === '' ? 'ABSENT' : cv }); return true; }
       const r = await ps(`$k='${K}';if(-not(Test-Path $k)){New-Item $k -Force|Out-Null};$v=(Get-ItemProperty $k -Name NOC_GLOBAL_SETTING_TOASTS_ENABLED -EA SilentlyContinue).NOC_GLOBAL_SETTING_TOASTS_ENABLED;if($v -eq $null){'ABSENT'}else{[string]$v};Set-ItemProperty $k -Name NOC_GLOBAL_SETTING_TOASTS_ENABLED -Value 0 -Type DWord`);
       const orig = (r.out.split('\n')[0] || '').trim();
       store.set('conc', { orig }); // mémorisé sur disque : même si l'app plante, on remettra au prochain lancement
       return r.ok;
     },
     async concStop() {
+      const core1 = require('./core');
       const c = store.get('conc'); if (!c) return true;
       const K = "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings";
       const cmd = c.orig === 'ABSENT' || c.orig === '' ? `Remove-ItemProperty '${K}' -Name NOC_GLOBAL_SETTING_TOASTS_ENABLED -EA SilentlyContinue` : `Set-ItemProperty '${K}' -Name NOC_GLOBAL_SETTING_TOASTS_ENABLED -Value ${parseInt(c.orig, 10) || 1} -Type DWord`;
+      if (c.orig === 'ABSENT' || c.orig === '' ? await core1.regdel(K, 'NOC_GLOBAL_SETTING_TOASTS_ENABLED') : await core1.regset(K, 'NOC_GLOBAL_SETTING_TOASTS_ENABLED', parseInt(c.orig, 10) || 1)) { store.set('conc', null); return true; }
       const r = await ps(cmd); if (r.ok) store.set('conc', null); return r.ok;
     },
 

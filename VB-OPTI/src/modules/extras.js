@@ -37,7 +37,8 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
    
     [GT, 'GPU Priority', 'REG_DWORD', 8], [GT, 'Priority', 'REG_DWORD', 6], [GT, 'Scheduling Category', 'REG_SZ', 'High'], [GT, 'SFIO Priority', 'REG_SZ', 'High']];
   const WIFI = ['SCHEME_CURRENT', '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1', '12bbebe6-58d6-4636-95bb-3217ef867c1a'];
-  const rd = (p, n) => ps(`$v=(Get-ItemProperty -Path 'Registry::${p}' -Name '${n}' -EA SilentlyContinue).'${n}';if($null -eq $v){'ABSENT'}else{$v}`).then(r => r.out.trim());
+  const rd = async (p, n) => { const c = await core.regget(p.replace(/^Registry::/, ''), n); if (c !== null) return c === '' ? 'ABSENT' : String(c).trim(); return rd0(p, n); };
+  const rd0 = (p, n) => ps(`$v=(Get-ItemProperty -Path 'Registry::${p}' -Name '${n}' -EA SilentlyContinue).'${n}';if($null -eq $v){'ABSENT'}else{$v}`).then(r => r.out.trim());
   const norm = (v) => { const n = Number(v); return Number.isFinite(n) && String(v).trim() !== '' ? (n < 0 ? n + 4294967296 : n) : String(v); };
   const wr = (p, n, t, v) => require('./powershell').regExe(['add', p, '/v', n, '/t', t, '/d', String(v), '/f']);
   // Réglages d'alimentation qui causent des micro-coupures : Wi-Fi, lien PCIe (carte graphique / SSD), USB, boost processeur
@@ -73,7 +74,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   // Au démarrage : si le PC s'est éteint ou l'appli a planté pendant une partie, on remet les réglages d'avant (jamais pendant un jeu)
   setTimeout(async () => { try { const x = store.get('sessionAvant'); if (!x || cur) return; const n = await tl(); if (n.some(m => GAMES.some(g => GAMES.match(g, m)))) return;
     for (const [k, a] of Object.entries(x.avant || {})) if (a !== 'perso') await R.appliquer(k, a, 'latence');
-    for (const sv of x.svc || []) if (/^[A-Za-z]+$/.test(sv)) await ps(`Start-Service -Name '${sv}' -EA SilentlyContinue`);
+    for (const sv of x.svc || []) if (/^[A-Za-z]+$/.test(sv)) { const r0 = await require('./powershell').svcStart(sv); if (!r0.ok) await ps(`Start-Service -Name '${sv}' -EA SilentlyContinue`); }
     if (['eco', 'equilibre', 'perf', 'ultime'].includes(x.power)) await R.appliquer('power', x.power, 'profil');
     store.set('sessionAvant', null); journal.ecrire('Reprise après coupure : réglages de la dernière partie remis'); } catch {} }, 12000);
   // Applications en fond (navigateur, Spotify, Discord…) : priorité réduite + mémoire rendue au jeu. Rien n'est fermé ; priorités remises ensuite.
@@ -126,7 +127,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     for (const [k, v] of Object.entries(CIBLE_LAT)) { const a = await R.lire(k); if (a !== v) { s.lat.avant[k] = a; sauvSession(s); await R.appliquer(k, v, 'latence'); } }
     if (s.power === null) { const a = await R.lire('power'); const cib = (MC.v && MC.v.portable) ? 'perf' : 'ultime'; if (a !== 'ultime' && a !== cib) { s.power = a; sauvSession(s); await R.appliquer('power', cib, 'latence'); } }
     await sysStart(s);
-    for (const n of SVC) { const r = await ps(`(Get-Service -Name '${n}' -EA SilentlyContinue).Status`); if (r.out === 'Running') { s.lat.svc.push(n); sauvSession(s); await ps(`Stop-Service -Name '${n}' -Force -EA SilentlyContinue`); } }
+    for (const n of SVC) { if (await require('./powershell').svcEnCours(n)) { s.lat.svc.push(n); sauvSession(s); const r0 = await require('./powershell').svcStop(n); if (!r0.ok) await ps(`Stop-Service -Name '${n}' -Force -EA SilentlyContinue`); } }
     try { // tâches de maintenance Windows déjà en cours (diagnostic, défragmentation, nettoyage) : arrêtées, elles repartent seules plus tard
       const r = await ps(`$n=0;foreach($t in 'Microsoft Compatibility Appraiser','ProgramDataUpdater','ScheduledDefrag','StartComponentCleanup','Consolidator'){$x=Get-ScheduledTask -TaskName $t -EA SilentlyContinue|Where-Object State -eq 'Running';if($x){$x|Stop-ScheduledTask -EA SilentlyContinue;$n++}};$n`);
       const n = parseInt((r.out || '').trim().split('\n').pop(), 10) || 0; if (n) journal.ecrire('OPTI JEUX : ' + n + ' tâche(s) de maintenance Windows arrêtée(s) pendant la partie');
@@ -136,7 +137,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   async function latenceStop(s) {
     if (!s || !s.lat) return;
     for (const [k, a] of Object.entries(s.lat.avant)) if (a !== 'perso') await R.appliquer(k, a, 'latence');
-    for (const n of s.lat.svc) await ps(`Start-Service -Name '${n}' -EA SilentlyContinue`);
+    for (const n of s.lat.svc) { const r0 = await require('./powershell').svcStart(n); if (!r0.ok) await ps(`Start-Service -Name '${n}' -EA SilentlyContinue`); }
     await sysStop(s);
     if (s.lat.prio) { try { os.setPriority(process.pid, os.constants.priority.PRIORITY_NORMAL); } catch {} }
     store.set('sessionAvant', null);
@@ -224,7 +225,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
         store.set('partieCours', null);
         const fm = null, mi = '';
         if (c.suivi) { const p = store.get('parties') || []; p.push({ jeu: s.jeu, debut: s.debut, fin: Date.now(), gouv: !!s.gouv, calmes: (s.calmes || []).length, gain: Math.round(s.gainCpu || 0), fps: fm ? fm.fps : 0, low: fm ? fm.low : 0, pics: fm ? fm.pics : 0, mi, noms: [...new Set((s.calmes || []).map(x => x.n))].slice(0, 6) }); store.set('parties', p.slice(-200)); }
-        for (const p of s.fermes) await ps(`Start-Process '${esc(p)}'`);
+        for (const p of s.fermes) { if (!(await require('./powershell').lancer(p))) await ps(`Start-Process '${esc(p)}'`); }
         if (['eco', 'equilibre', 'perf', 'ultime'].includes(s.power)) await R.appliquer('power', s.power, 'profil'); store.set('sessionAvant', null);
       }
     } catch {}
@@ -234,7 +235,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
   const scanPaths = new Set();
   const ETAPES = [['defender', 'Windows Defender'], ['secu', 'Paramètres de sécurité'], ['maj', 'Mises à jour Windows'], ['disques', 'Santé des disques'], ['dbl', 'Fichiers à double extension'], ['temp', 'Exécutables dans les dossiers temporaires'], ['sign', 'Programmes non signés (AppData, ProgramData)'], ['persist', 'Démarrage et tâches planifiées'], ['reseau', 'Fichier hosts et proxy'], ['proc', 'Programmes lancés depuis Temp ou Téléchargements'], ['diag', 'Réglages du PC']];
   const JR = async (c) => { const r = await ps(c); let v = []; if (r.out) { try { v = JSON.parse(r.out); } catch {} } return { ok: r.ok, items: Array.isArray(v) ? v : [v] }; };
-  const reg = async (p, n) => (await ps(`(Get-ItemProperty '${p}' -Name '${n}' -EA SilentlyContinue).'${n}'`)).out;
+  const reg = async (p, n) => { const c = await core.regget(p, n); if (c !== null) return String(c); return (await ps(`(Get-ItemProperty '${p}' -Name '${n}' -EA SilentlyContinue).'${n}'`)).out; };
   const SUS = /\\temp\\|\\appdata\\local\\temp|-enc\b|-encodedcommand|mshta|wscript|cscript|-w(indowstyle)? hidden|\\users\\public|\.vbs\b|\.hta\b/i;
   const nom = (p) => String(p).split('\\').pop();
   const LA = process.env.LOCALAPPDATA || '';
@@ -276,7 +277,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     },
     async finJeu() { // appelé à la fermeture de VB OPTI : on remet tout en place
       if (!cur) return; const s = cur; cur = null; if (s.discret) await discret(false); await latenceStop(s); if (s.conc) await API.concStop();
-      for (const p of s.fermes) await ps(`Start-Process '${esc(p)}'`);
+      for (const p of s.fermes) { if (!(await require('./powershell').lancer(p))) await ps(`Start-Process '${esc(p)}'`); }
       if (['eco', 'equilibre', 'perf', 'ultime'].includes(s.power)) await R.appliquer('power', s.power, 'profil'); store.set('sessionAvant', null);
     },
     async materiel() { // LECTURE SEULE : aucune écriture dans le BIOS. Lectures en parallèle + cache 60 s (plus rapide)
@@ -364,7 +365,7 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
     montrer(p) { if (!scanPaths.has(p)) return false; shell.showItemInFolder(p); return true; },
     async virustotal(p) {
       if (!scanPaths.has(p)) return false;
-      const r = await ps(`(Get-FileHash -Algorithm SHA256 -LiteralPath '${esc(p)}' -EA SilentlyContinue).Hash`);
+      const hn = await require('./powershell').sha256(p); const r = hn ? { out: hn } : await ps(`(Get-FileHash -Algorithm SHA256 -LiteralPath '${esc(p)}' -EA SilentlyContinue).Hash`);
       if (!/^[0-9A-Fa-f]{64}$/.test(r.out)) return false; shell.openExternal('https://www.virustotal.com/gui/file/' + r.out.toLowerCase()); return true;
     },
     defenderScan() { exec('powershell.exe -NoProfile -Command "Start-MpScan -ScanType QuickScan"', { windowsHide: true }, () => {}); return true; },
@@ -374,14 +375,15 @@ module.exports = ({ ps, si, store, R, GAMES, API, shell, dialog, getWin, notify 
       if (r.canceled || !r.filePath) return false; fs.writeFileSync(r.filePath, texte, 'utf8'); return true;
     },
     async reparer(k) {
-      if (!['sfc', 'dism', 'reseau', 'trim', 'point', 'restauration'].includes(k)) return { ok: false, t: 'Action inconnue.' };
+      if (!['sfc', 'dism', 'reseau', 'trim', 'point', 'restauration', 'annuler'].includes(k)) return { ok: false, t: 'Action inconnue.' };
       if (simu.actif()) { simu.note('réparation ' + k); return { ok: true, t: 'Simulation : rien n\'a été exécuté.' }; }
       const run = (cmd, args, u16) => new Promise(r => execFile(cmd, args, { windowsHide: true, maxBuffer: 1e8, encoding: 'buffer' }, (e, o) => r({ ok: !e, t: Buffer.from(o || '').toString(u16 ? 'utf16le' : 'latin1').replace(/\0/g, '').split(/\r?\n/).map(y => y.trim()).filter(Boolean).slice(-5).join('\n') })));
       if (k === 'sfc') return run('sfc.exe', ['/scannow'], true);
       if (k === 'dism') return run('DISM.exe', ['/Online', '/Cleanup-Image', '/RestoreHealth'], false);
       if (k === 'reseau') { await run('ipconfig.exe', ['/flushdns']); const a = await run('netsh.exe', ['winsock', 'reset']); const b = await run('netsh.exe', ['int', 'ip', 'reset']); return { ok: a.ok && b.ok, t: 'Réseau réinitialisé. Redémarre le PC pour terminer.' }; }
-      if (k === 'trim') { const r = await ps('Optimize-Volume -DriveLetter C -ReTrim -EA Stop'); return { ok: r.ok, t: r.ok ? 'TRIM terminé sur C:.' : 'Non applicable (disque dur ou droits insuffisants).' }; }
-      if (k === 'point') { const r = await ps("Checkpoint-Computer -Description 'VB OPTI (manuel)' -RestorePointType MODIFY_SETTINGS -EA Stop"); return { ok: r.ok, t: r.ok ? 'Point de restauration créé.' : 'Impossible : ' + r.err.slice(0, 160) }; }
+      if (k === 'trim') { let r = await require('./powershell').trimC(); if (!r.ok) r = await ps('Optimize-Volume -DriveLetter C -ReTrim -EA Stop'); return { ok: r.ok, t: r.ok ? 'TRIM terminé sur C:.' : 'Non applicable (disque dur ou droits insuffisants).' }; }
+      if (k === 'point') { if (await require('./core').restore('VB OPTI (manuel)') === true) return { ok: true, t: 'Point de restauration créé.' }; const r = await ps("Checkpoint-Computer -Description 'VB OPTI (manuel)' -RestorePointType MODIFY_SETTINGS -EA Stop"); return { ok: r.ok, t: r.ok ? 'Point de restauration créé.' : 'Impossible : ' + r.err.slice(0, 160) }; }
+      if (k === 'annuler') { const r = await require('./core').jundo('tout'); if (!r) return { ok: false, t: 'Noyau natif indisponible.' }; return { ok: !r.echec, t: r.ok + ' réglage(s) du moteur remis comme avant' + (r.echec ? ', ' + r.echec + ' en échec.' : '.') }; }
       exec('rstrui.exe'); return { ok: true, t: 'Restauration du système ouverte.' };
     },
     async perfNiveau() { // estimation du niveau du PC (lecture seule, d'après les composants)

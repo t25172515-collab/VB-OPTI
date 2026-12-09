@@ -10,7 +10,7 @@ module.exports = ({ ps, store, API, GAMES, N, notify, journal }) => {
   // ---------- 1) Réparation d'un jeu ----------
   async function jeuReparer(nom) {
     const g = GAMES.find(x => x.nom === nom); if (!g) return { ok: false, t: 'Jeu inconnu.' };
-    const r = await ps("(Get-Process -EA SilentlyContinue|ForEach-Object{$_.ProcessName}) -join \"`n\"");
+    const pl = await require('./core').procs(); const r = pl ? { out: pl.map(x => x.toLowerCase()).join('\n') } : await ps("(Get-Process -EA SilentlyContinue|ForEach-Object{$_.ProcessName}) -join \"`n\"");
     if (r.out.split(/\r?\n/).some(n => GAMES.match(g, n))) return { ok: false, t: nom + ' est ouvert : ferme-le complètement (et son lanceur si besoin), puis réessaie.' };
     const faits = [], conseils = [];
     for (const [k, l] of g.caches || []) { try { await N.vider(k); faits.push(l + ' : vidé (il se reconstruit au prochain lancement)'); } catch {} }
@@ -45,7 +45,8 @@ module.exports = ({ ps, store, API, GAMES, N, notify, journal }) => {
     const HOTES = [['Cloudflare', 'https://1.1.1.1/cdn-cgi/trace'], ['Google', 'https://www.google.com/generate_204'], ['Epic Games', 'https://www.epicgames.com/favicon.ico'], ['Steam', 'https://store.steampowered.com/favicon.ico'], ['Riot Games', 'https://www.riotgames.com/favicon.ico'], ['FiveM', 'https://fivem.net/favicon.ico']];
     const out = { ping: [], dl: null, ul: null, perte: null, gigue: null, avis: [] };
     for (const [n, u] of HOTES) { await chrono(u); const m = []; let rate = 0; for (let i = 0; i < 4; i++) { const t = await chrono(u); if (t == null) rate++; else m.push(t); } out.ping.push({ nom: n, ms: med(m), echecs: rate }); }
-    const p = await ps('$r=@(Test-Connection 1.1.1.1 -Count 15 -EA SilentlyContinue|ForEach-Object{$_.ResponseTime});"$($r.Count)|"+($r -join \',\')');
+    const pn = await require('./core').ping('1.1.1.1', 15, 1500);
+    const p = pn ? { out: pn.length + '|' + pn.join(',') } : await ps('$r=@(Test-Connection 1.1.1.1 -Count 15 -EA SilentlyContinue|ForEach-Object{$_.ResponseTime});"$($r.Count)|"+($r -join \',\')');
     { const [c, l] = p.out.split('|'), v = (l || '').split(',').filter(Boolean).map(Number); out.perte = Math.max(0, Math.round((15 - Number(c || 0)) / 15 * 100)); if (v.length > 1) out.gigue = Math.round(v.slice(1).reduce((a, x, i) => a + Math.abs(x - v[i]), 0) / (v.length - 1)); }
     try { const t = Date.now(); const r = await net.fetch('https://speed.cloudflare.com/__down?bytes=20000000', { headers: { 'User-Agent': 'VB-OPTI' }, signal: AbortSignal.timeout(12000) }); const b = await r.arrayBuffer(); out.dl = Math.round(b.byteLength * 8 / ((Date.now() - t) / 1000) / 1e6); } catch {}
     try { const buf = Buffer.alloc(6e6, 1), t = Date.now(); const r = await net.fetch('https://speed.cloudflare.com/__up', { method: 'POST', body: buf, headers: { 'User-Agent': 'VB-OPTI', 'Content-Type': 'application/octet-stream' }, signal: AbortSignal.timeout(12000) }); await r.arrayBuffer(); out.ul = Math.round(buf.length * 8 / ((Date.now() - t) / 1000) / 1e6); } catch {}

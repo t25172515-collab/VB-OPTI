@@ -19,7 +19,10 @@
 #include <evntrace.h>
 #include <evntcons.h>
 #include <algorithm>
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <iphlpapi.h>
+#include <icmpapi.h>
 #include <pdh.h>
 #include <pdhmsg.h>
 #include <string>
@@ -201,6 +204,39 @@ static int spiCmd(const std::vector<W>& a) {
   int v[3];
   for (int i = 0; i < 3; i++) { wchar_t* fin = nullptr; long x = wcstol(a[i].c_str(), &fin, 10); if (a[i].empty() || (fin && *fin) || x < 0 || x > 20) { err("valeur invalide"); return 2; } v[i] = (int)x; }
   if (!SystemParametersInfoW(SPI_SETMOUSE, 0, v, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE)) { err("SystemParametersInfo a echoue"); return 2; }
+  return 0;
+}
+
+
+// ---------- Ping (ICMP, sans PowerShell) et fréquence d'écran ----------
+static int pingCmd(const std::vector<W>& a) {
+  if (a.size() < 2) { err("usage: ping <hote> <nombre> [delai_ms]"); return 2; }
+  wchar_t* fin = nullptr; long n = wcstol(a[1].c_str(), &fin, 10);
+  if (a[1].empty() || (fin && *fin) || n < 1 || n > 50) { err("nombre invalide"); return 2; }
+  long delai = 2000;
+  if (a.size() > 2) { fin = nullptr; delai = wcstol(a[2].c_str(), &fin, 10); if (a[2].empty() || (fin && *fin) || delai < 100 || delai > 10000) { err("delai invalide"); return 2; } }
+  WSADATA wd; if (WSAStartup(MAKEWORD(2, 2), &wd) != 0) { err("winsock indisponible"); return 2; }
+  ADDRINFOW hints = {}; hints.ai_family = AF_INET; ADDRINFOW* res = nullptr;
+  if (GetAddrInfoW(a[0].c_str(), nullptr, &hints, &res) != 0 || !res) { WSACleanup(); err("hote introuvable"); return 2; }
+  IPAddr ip = ((sockaddr_in*)res->ai_addr)->sin_addr.S_un.S_addr;
+  FreeAddrInfoW(res);
+  HANDLE h = IcmpCreateFile();
+  if (h == INVALID_HANDLE_VALUE) { WSACleanup(); err("icmp indisponible"); return 2; }
+  char data[32] = "VBOPTI-PING-0123456789ABCDEFGH"; std::vector<BYTE> rep(sizeof(ICMP_ECHO_REPLY) + sizeof data + 8);
+  std::string o;
+  for (long i = 0; i < n; i++) {
+    DWORD r = IcmpSendEcho(h, ip, data, (WORD)sizeof data, nullptr, rep.data(), (DWORD)rep.size(), (DWORD)delai);
+    if (r > 0) { ICMP_ECHO_REPLY* e = (ICMP_ECHO_REPLY*)rep.data(); if (e->Status == IP_SUCCESS) { if (!o.empty()) o += ","; o += std::to_string((unsigned long)e->RoundTripTime); } }
+    if (i + 1 < n) Sleep(150);
+  }
+  IcmpCloseHandle(h); WSACleanup();
+  out(o);
+  return 0;
+}
+static int hzCmd() {
+  DEVMODEW dm = {}; dm.dmSize = sizeof dm;
+  if (!EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &dm)) { err("ecran illisible"); return 2; }
+  out(std::to_string((unsigned long)dm.dmDisplayFrequency));
   return 0;
 }
 
@@ -909,6 +945,98 @@ static int mesureCmd(const std::vector<W>& a) {
   return 0;
 }
 
+// ---------- Fondation : journal des valeurs d'origine, Tout annuler, détection du matériel, point de restauration ----------
+// Journal : %ProgramData%\VB-OPTI\journal.tsv, une ligne par réglage : id <TAB> clé <TAB> nom <TAB> type (D=nombre, S=texte) <TAB> A (absent) ou V (valeur) <TAB> valeur d'origine
+// La valeur d'origine est écrite sur le disque AVANT le changement, et la première valeur d'origine n'est jamais écrasée.
+static W journalPath() {
+  wchar_t pd[MAX_PATH]; DWORD n = GetEnvironmentVariableW(L"ProgramData", pd, MAX_PATH);
+  W d = (n && n < MAX_PATH) ? W(pd) : W(L"C:\\ProgramData"); d += L"\\VB-OPTI"; CreateDirectoryW(d.c_str(), nullptr); return d + L"\\journal.tsv";
+}
+static std::vector<std::vector<W>> journalLire() {
+  std::vector<std::vector<W>> L; HANDLE h = CreateFileW(journalPath().c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (h == INVALID_HANDLE_VALUE) return L; DWORD sz = GetFileSize(h, nullptr), rd = 0; std::string b(sz, '\0'); if (sz) ReadFile(h, &b[0], sz, &rd, nullptr); CloseHandle(h); b.resize(rd);
+  int wn = b.empty() ? 0 : MultiByteToWideChar(CP_UTF8, 0, b.data(), (int)b.size(), nullptr, 0); W w((size_t)wn, L'\0'); if (wn) MultiByteToWideChar(CP_UTF8, 0, b.data(), (int)b.size(), &w[0], wn);
+  size_t p = 0; while (p < w.size()) { size_t e = w.find(L'\n', p); if (e == W::npos) e = w.size(); W ln = w.substr(p, e - p); p = e + 1; if (!ln.empty() && ln.back() == L'\r') ln.pop_back(); if (ln.empty()) continue;
+    std::vector<W> f; size_t q = 0; for (;;) { size_t t = ln.find(L'\t', q); if (t == W::npos) { f.push_back(ln.substr(q)); break; } f.push_back(ln.substr(q, t - q)); q = t + 1; } if (f.size() >= 5) { while (f.size() < 6) f.push_back(W()); L.push_back(f); } }
+  return L;
+}
+static bool journalEcrire(const std::vector<std::vector<W>>& L) {
+  W tmp = journalPath() + L".tmp"; std::string s; for (auto& f : L) { for (size_t i = 0; i < f.size(); i++) { if (i) s += '\t'; s += u8(f[i]); } s += '\n'; }
+  HANDLE h = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr); if (h == INVALID_HANDLE_VALUE) return false;
+  DWORD n = 0; bool ok = s.empty() || WriteFile(h, s.data(), (DWORD)s.size(), &n, nullptr); FlushFileBuffers(h); CloseHandle(h); if (!ok) return false;
+  return MoveFileExW(tmp.c_str(), journalPath().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+}
+static bool propre(const W& s) { return s.find(L'\t') == W::npos && s.find(L'\n') == W::npos && s.find(L'\r') == W::npos; }
+// lit la valeur actuelle : 0 = absente, 1 = nombre, 2 = texte
+static int valeurActuelle(const W& p, const W& n, W& v) {
+  HKEY root; W sub; if (!parseKey(p, root, sub)) return 0; HKEY k; if (RegOpenKeyExW(root, sub.c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) return 0;
+  DWORD t = 0, sz = 0; int r = 0; if (RegQueryValueExW(k, n.c_str(), nullptr, &t, nullptr, &sz) == ERROR_SUCCESS) {
+    if (t == REG_DWORD && sz == 4) { DWORD x = 0; sz = 4; RegQueryValueExW(k, n.c_str(), nullptr, &t, (LPBYTE)&x, &sz); v = std::to_wstring((unsigned long)x); r = 1; }
+    else if (t == REG_SZ) { std::vector<wchar_t> b(sz / 2 + 2, 0); DWORD s2 = sz; RegQueryValueExW(k, n.c_str(), nullptr, &t, (LPBYTE)b.data(), &s2); v = W(b.data()); r = 2; } }
+  RegCloseKey(k); return r;
+}
+// jset <id> <clé> <nom> <D|S> <valeur> : note l'original (une seule fois), puis écrit la nouvelle valeur
+static int jsetCmd(const std::vector<W>& a) {
+  if (a.size() != 5 || (a[3] != L"D" && a[3] != L"S")) { err("usage jset"); return 2; }
+  for (auto& x : a) if (!propre(x)) { err("caractere interdit"); return 2; }
+  auto L = journalLire(); bool deja = false; for (auto& f : L) if (f[0] == a[0] && f[1] == a[1] && f[2] == a[2]) deja = true;
+  if (!deja) { W cur; int t = valeurActuelle(a[1], a[2], cur); std::vector<W> f = { a[0], a[1], a[2], t == 2 ? L"S" : L"D", t ? L"V" : L"A", cur }; L.push_back(f); if (!journalEcrire(L)) { err("journal illisible : rien n'a ete change"); return 2; } }
+  return a[3] == L"D" ? regset(a[1], a[2], a[4]) : regsetsz(a[1], a[2], a[4]);
+}
+static bool annuleLigne(const std::vector<W>& f) {
+  if (f[4] == L"A") return regdel(f[1], f[2]) == 0;
+  return f[3] == L"S" ? regsetsz(f[1], f[2], f[5]) == 0 : regset(f[1], f[2], f[5]) == 0;
+}
+// jundo <id|tout> : remet les valeurs d'origine ; les lignes réussies sont retirées du journal
+static int jundoCmd(const std::vector<W>& a) {
+  if (a.size() != 1) { err("usage jundo"); return 2; }
+  auto L = journalLire(); std::vector<std::vector<W>> reste; int ok = 0, ko = 0;
+  for (auto it = L.rbegin(); it != L.rend(); ++it) { if (a[0] == L"tout" || (*it)[0] == a[0]) { if (annuleLigne(*it)) ok++; else { ko++; reste.insert(reste.begin(), *it); } } else reste.insert(reste.begin(), *it); }
+  journalEcrire(reste); out("{\"ok\":" + std::to_string(ok) + ",\"echec\":" + std::to_string(ko) + "}"); return ko ? 1 : 0;
+}
+static std::string jesc(const W& w) { std::string s = u8(w), r; for (char c : s) { if (c == '"' || c == '\\') { r += '\\'; r += c; } else if ((unsigned char)c < 32) r += ' '; else r += c; } return r; }
+static std::string jescN(const std::string& s) { std::string r; for (char c : s) { if (c == '"' || c == '\\') { r += '\\'; r += c; } else if ((unsigned char)c < 32) r += ' '; else r += c; } return r; }
+static int jlistCmd() {
+  auto L = journalLire(); std::string s = "["; for (size_t i = 0; i < L.size(); i++) { if (i) s += ","; auto& f = L[i]; s += "{\"id\":\"" + jesc(f[0]) + "\",\"cle\":\"" + jesc(f[1]) + "\",\"nom\":\"" + jesc(f[2]) + "\",\"avant\":" + (f[4] == L"A" ? std::string("null") : "\"" + jesc(f[5]) + "\"") + "}"; }
+  out(s + "]"); return 0;
+}
+// hw : détection du matériel (JSON)
+typedef LONG(WINAPI* RtlGetVersionFn)(OSVERSIONINFOW*);
+static int hwCmd() {
+  int r[4] = { 0 }; auto cpuid = [&](unsigned leaf, unsigned sub) { unsigned a, b, c, d; __asm__ __volatile__("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(leaf), "c"(sub)); r[0] = (int)a; r[1] = (int)b; r[2] = (int)c; r[3] = (int)d; };
+  cpuid(0, 0); unsigned maxl = (unsigned)r[0]; char ven[13]; memcpy(ven, &r[1], 4); memcpy(ven + 4, &r[3], 4); memcpy(ven + 8, &r[2], 4); ven[12] = 0;
+  char br[49] = { 0 }; cpuid(0x80000000u, 0); if ((unsigned)r[0] >= 0x80000004u) for (unsigned i = 0; i < 3; i++) { cpuid(0x80000002u + i, 0); memcpy(br + i * 16, r, 16); }
+  int hybride = 0; if (maxl >= 7) { cpuid(7, 0); hybride = (r[3] >> 15) & 1; }
+  std::string brs = br; while (!brs.empty() && brs[0] == ' ') brs.erase(0, 1);
+  std::string marque = !strcmp(ven, "AuthenticAMD") ? "AMD" : !strcmp(ven, "GenuineIntel") ? "Intel" : "autre";
+  bool x3d = brs.find("X3D") != std::string::npos;
+  SYSTEM_INFO si; GetSystemInfo(&si); int phys = 0; DWORD len = 0; GetLogicalProcessorInformation(nullptr, &len);
+  if (len) { std::vector<SYSTEM_LOGICAL_PROCESSOR_INFORMATION> v(len / sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION)); if (GetLogicalProcessorInformation(v.data(), &len)) for (auto& x : v) if (x.Relationship == RelationProcessorCore) phys++; }
+  SYSTEM_POWER_STATUS sp; bool port = GetSystemPowerStatus(&sp) && sp.BatteryFlag != 128 && sp.BatteryFlag != 255;
+  OSVERSIONINFOW ov; memset(&ov, 0, sizeof(ov)); ov.dwOSVersionInfoSize = sizeof(ov); HMODULE nt = GetModuleHandleW(L"ntdll.dll"); RtlGetVersionFn rv = nt ? (RtlGetVersionFn)GetProcAddress(nt, "RtlGetVersion") : nullptr; if (rv) rv(&ov);
+  MEMORYSTATUSEX ms; ms.dwLength = sizeof(ms); GlobalMemoryStatusEx(&ms);
+  bool amd = false, nv = false, intel = false; std::string gpus; DISPLAY_DEVICEW dd; for (DWORD i = 0;; i++) { memset(&dd, 0, sizeof(dd)); dd.cb = sizeof(dd); if (!EnumDisplayDevicesW(nullptr, i, &dd, 0)) break; if (!(dd.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP)) continue;
+    W n = dd.DeviceString; W m = n; for (auto& c : m) c = (wchar_t)towupper(c); if (m.find(L"AMD") != W::npos || m.find(L"RADEON") != W::npos) amd = true; if (m.find(L"NVIDIA") != W::npos || m.find(L"GEFORCE") != W::npos) nv = true; if (m.find(L"INTEL") != W::npos) intel = true; if (!gpus.empty()) gpus += " + "; gpus += jesc(n); }
+  out("{\"cpuMarque\":\"" + marque + "\",\"cpu\":\"" + jescN(brs) + "\",\"coeurs\":" + std::to_string(phys) + ",\"threads\":" + std::to_string(si.dwNumberOfProcessors) + ",\"hybride\":" + (hybride ? "true" : "false") + ",\"x3d\":" + (x3d ? "true" : "false") + ",\"portable\":" + (port ? "true" : "false") + ",\"build\":" + std::to_string(ov.dwBuildNumber) + ",\"win11\":" + (ov.dwBuildNumber >= 22000 ? "true" : "false") + ",\"ramMo\":" + std::to_string((unsigned long long)(ms.ullTotalPhys / 1048576)) + ",\"gpuAmd\":" + (amd ? "true" : "false") + ",\"gpuNvidia\":" + (nv ? "true" : "false") + ",\"gpuIntel\":" + (intel ? "true" : "false") + ",\"gpu\":\"" + gpus + "\"}");
+  return 0;
+}
+// restore <description> : point de restauration par l'API native Windows (plus de PowerShell)
+#pragma pack(push, 1)
+struct VBRPI { DWORD dwEventType; DWORD dwRestorePtType; INT64 llSequenceNumber; WCHAR szDescription[256]; };
+struct VBSMS { DWORD nStatus; INT64 llSequenceNumber; };
+#pragma pack(pop)
+typedef BOOL(WINAPI* SRSetFn)(VBRPI*, VBSMS*);
+static int restoreCmd(const std::vector<W>& a) {
+  HMODULE m = LoadLibraryW(L"srclient.dll"); SRSetFn f = m ? (SRSetFn)GetProcAddress(m, "SRSetRestorePointW") : nullptr; if (!f) { err("API de restauration absente"); return 2; }
+  // Windows limite à 1 point par 24 h : on lève la limite le temps de l'appel, puis on remet exactement ce qui était là
+  const W k = L"HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\SystemRestore", n = L"SystemRestorePointCreationFrequency"; W cur; int t = valeurActuelle(k, n, cur); regset(k, n, L"0");
+  VBRPI pi; memset(&pi, 0, sizeof(pi)); pi.dwEventType = 100; pi.dwRestorePtType = 12; W d = a.empty() ? W(L"VB OPTI") : a[0]; wcsncpy(pi.szDescription, d.c_str(), 255); VBSMS st; memset(&st, 0, sizeof(st));
+  BOOL ok = f(&pi, &st); DWORD code = st.nStatus;
+  if (ok) { VBRPI e; memset(&e, 0, sizeof(e)); e.dwEventType = 101; e.dwRestorePtType = 12; e.llSequenceNumber = st.llSequenceNumber; VBSMS s2; memset(&s2, 0, sizeof(s2)); f(&e, &s2); }
+  if (t == 0) regdel(k, n); else regset(k, n, cur);
+  if (ok && code == 0) { out("ok"); return 0; } out("echec " + std::to_string((unsigned long)code)); return 1;
+}
+
 int main() {
   int argc = 0;
   LPWSTR* av = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -917,7 +1045,12 @@ int main() {
   std::vector<W> a;
   for (int i = 2; i < argc; i++) a.push_back(av[i]);
   int r = 1;
-  if (c == L"ver") { out("vbcore 17"); r = 0; }
+  if (c == L"ver") { out("vbcore 19"); r = 0; }
+  else if (c == L"jset") r = jsetCmd(a);
+  else if (c == L"jundo") r = jundoCmd(a);
+  else if (c == L"jlist") r = jlistCmd();
+  else if (c == L"hw") r = hwCmd();
+  else if (c == L"restore") r = restoreCmd(a);
   else if (c == L"procs") r = procs();
   else if (c == L"mesure") r = mesureCmd(a);
   else if (c == L"regget" && a.size() == 2) r = regget(a[0], a[1]);
@@ -927,6 +1060,8 @@ int main() {
   else if (c == L"regsetbin" && a.size() == 3) r = regsetbin(a[0], a[1], a[2]);
   else if (c == L"reggetbin" && a.size() == 2) r = reggetbin(a[0], a[1]);
   else if (c == L"nagle") r = nagleCmd(a);
+  else if (c == L"ping") r = pingCmd(a);
+  else if (c == L"hz") r = hzCmd();
   else if (c == L"spi") r = spiCmd(a);
   else if (c == L"prio") r = prioCmd(a);
   else if (c == L"fond") r = fondCmd(a);

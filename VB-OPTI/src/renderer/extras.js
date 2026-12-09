@@ -302,6 +302,7 @@ P.scan = async () => {
 // --- Réparation Windows
 const REP = [
   ['point', 'Créer un point de restauration', 'À faire avant de toucher à quoi que ce soit. Quelques secondes.', 'Créer'],
+  ['annuler', 'Tout annuler (réglages du moteur VB OPTI)', 'Remet les valeurs d\'origine sauvegardées avant chaque réglage du nouveau moteur. Ne touche à rien d\'autre.', 'Annuler'],
   ['restauration', 'Ouvrir la restauration du système', 'Pour revenir à un point précédent si quelque chose ne va plus.', 'Ouvrir'],
   ['sfc', 'Vérifier et réparer les fichiers système (SFC)', 'Peut prendre 5 à 15 minutes. Ne ferme pas VB OPTI pendant ce temps.', 'Lancer'],
   ['dism', 'Réparer l\'image Windows (DISM)', 'À lancer si SFC trouve des fichiers qu\'il ne peut pas réparer. 10 à 30 minutes, connexion Internet nécessaire.', 'Lancer'],

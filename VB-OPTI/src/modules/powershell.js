@@ -27,3 +27,19 @@ exports.estAdmin = () => new Promise((res) => {
     res(false);
   });
 });
+
+// Services, lancement de programmes, empreinte de fichier, archives, TRIM : tout en natif (net.exe, sc.exe, node, tar.exe, defrag.exe)
+const nat = (cmd, args, ms) => new Promise((res) => {
+  execFile(cmd, args, { windowsHide: true, timeout: ms || 30000, maxBuffer: 1e7 }, (e, o, er) => res({ ok: !e, code: e && e.code, out: String(o || '').trim(), err: String(er || '').trim() }));
+});
+exports.svcEnCours = async (n) => { if (!/^[A-Za-z0-9_.\-]{1,80}$/.test(n)) return false; const r = await nat('sc', ['query', n], 8000); return /\b4\s+RUNNING\b/i.test(r.out); };
+exports.svcStart = (n) => /^[A-Za-z0-9_.\-]{1,80}$/.test(n) ? nat('net', ['start', n], 30000) : Promise.resolve({ ok: false });
+exports.svcStop = (n) => /^[A-Za-z0-9_.\-]{1,80}$/.test(n) ? nat('net', ['stop', n, '/y'], 30000) : Promise.resolve({ ok: false });
+exports.lancer = (p) => new Promise((res) => {
+  try { const c = require('child_process').spawn(String(p), [], { detached: true, stdio: 'ignore', windowsHide: false }); c.on('error', () => res(false)); c.unref(); setTimeout(() => res(true), 150); } catch { res(false); }
+});
+exports.sha256 = (p) => new Promise((res) => {
+  try { const h = require('crypto').createHash('sha256'); const st = require('fs').createReadStream(p); st.on('data', (d) => h.update(d)); st.on('error', () => res('')); st.on('end', () => res(h.digest('hex').toUpperCase())); } catch { res(''); }
+});
+exports.dezipper = async (zip, dir) => { try { require('fs').mkdirSync(dir, { recursive: true }); } catch {} return nat('tar', ['-xf', zip, '-C', dir], 120000); };
+exports.trimC = () => nat('defrag', ['C:', '/L'], 300000);

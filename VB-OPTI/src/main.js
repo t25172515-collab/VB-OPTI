@@ -217,7 +217,7 @@ const API = {
   async optimiser() {
     const p = await API.plan(); let pr = Date.now() - (Number(store.get('prT')) || 0) < 7 * 864e5; // un point de restauration au plus tous les 7 jours (Windows en limite déjà un par jour)
     if (simu.actif()) { p.forEach(x => simu.note(`${x.k} : ${x.de} → ${x.a}`)); return { n: p.length, pr: true, simu: true }; }
-    if (!pr) { const r = await ps("Checkpoint-Computer -Description 'VB OPTI' -RestorePointType MODIFY_SETTINGS -EA Stop"); pr = r.ok; if (pr) { store.set('pr', true); store.set('prT', Date.now()); } }
+    if (!pr) { let okR = await require('./modules/core').restore('VB OPTI'); if (okR !== true) { const r = await ps("Checkpoint-Computer -Description 'VB OPTI' -RestorePointType MODIFY_SETTINGS -EA Stop"); okR = r.ok; } pr = okR; if (pr) { store.set('pr', true); store.set('prT', Date.now()); } }
     const echecs = [];
     for (const x of p) if (!await R.appliquer(x.k, x.a, '1clic')) echecs.push(x.k);
     return { n: p.length - echecs.length, pr, echecs };
@@ -258,11 +258,13 @@ const API = {
   },
   async latence(h) {
     if (!/^[A-Za-z0-9.\-]{1,253}$/.test(h)) return null;
+    const nat = await core.ping(h, 4, 2000); if (nat) return nat.length ? [Math.round(nat.reduce((x, y) => x + y, 0) / nat.length), Math.min(...nat), Math.max(...nat)] : [];
     const r = await ps(`$p=Test-Connection '${h}' -Count 4 -EA SilentlyContinue|Select-Object -ExpandProperty ResponseTime;if($p){$m=$p|Measure-Object -Average -Minimum -Maximum;(([int]$m.Average),([int]$m.Minimum),([int]$m.Maximum)) -join ','}`);
     return r.out ? r.out.split(',').map(Number) : [];
   },
   async inputlag() {
-    const r = await ps('(Get-CimInstance Win32_VideoController|Where-Object CurrentRefreshRate|Select-Object -First 1).CurrentRefreshRate');
+    const hzn = await core.hz();
+    const r = hzn ? { out: String(hzn) } : await ps('(Get-CimInstance Win32_VideoController|Where-Object CurrentRefreshRate|Select-Object -First 1).CurrentRefreshRate');
     const hz = Number(r.out) || 60;
     return { hz, ms: (1000 / hz).toFixed(1), souris: await R.lire('souris'), nagle: await R.lire('nagle') };
   },

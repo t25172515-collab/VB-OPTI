@@ -2,22 +2,21 @@
 // - Lecture GROUPÉE : un seul appel PowerShell lit tous les réglages (rapide), avec petit cache.
 // - Après CHAQUE modification, la valeur est relue pour vérifier que Windows l'a vraiment prise.
 // - La valeur d'origine exacte (GUID du plan, valeur du processeur, masque des effets, souris) est sauvegardée.
-const { ps, pcfg } = require('./powershell');
+const { pcfg } = require('./powershell');
+const NOPS = async () => ({ ok: false, out: '', err: 'PowerShell retiré' }); // l'ancienne méthode PowerShell a été retirée : le noyau C++ fait tout
 const store = require('./stockage');
 const simu = require('./simu');
 const journal = require('./journal');
 
 const core = require('./core');
-const rg = async (p, n) => { const c = await core.regget(p, n); if (c !== null) return c === '' ? null : Number(c); const r = await ps(`(Get-ItemProperty -Path '${p}' -Name '${n}' -EA SilentlyContinue).'${n}'`); return r.out === '' ? null : Number(r.out); };
+const rg = async (p, n) => { const c = await core.regget(p, n); if (c !== null) return c === '' ? null : Number(c); const r = await NOPS(); return r.out === '' ? null : Number(r.out); };
 const rs = async (p, n, v) => { if (await core.regset(p, n, v)) return { ok: true, out: '', err: '' }; return rs0(p, n, v); };
-const rs0 = (p, n, v) => ps(`New-Item -Path '${p}' -Force|Out-Null;Set-ItemProperty -Path '${p}' -Name '${n}' -Value ${v} -Type DWord`);
+const rs0 = (p, n, v) => NOPS();
 const GB = 'HKCU:\\Software\\Microsoft\\GameBar', GC = 'HKCU:\\System\\GameConfigStore',
   GD = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR',
   VF = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects',
   GDK = 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers',
   MS = 'HKCU:\\Control Panel\\Mouse', DK = 'HKCU:\\Control Panel\\Desktop';
-const IF = "'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces'";
-const ACTIF = `$a=Get-ItemProperty $p;if($a.DhcpIPAddress -or ($a.IPAddress -and $a.IPAddress -ne '0.0.0.0'))`;
 const RE_GUID = /[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
 const GUID = { 'a1841308-3541-4fab-bc81-f71556f20b4a': 'eco', '381b4222-f694-41f0-9685-ff5bb260df2e': 'equilibre', '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c': 'perf' };
 const VIS = { 1: 'apparence', 2: 'perf', 3: 'perso', 0: 'auto' };
@@ -41,17 +40,7 @@ const lireCpu = (txt) => { const m = (txt || '').match(/0x[0-9a-f]+/gi) || []; c
 
 // ---------- Lecture groupée (1 seul PowerShell) ----------
 const mouseNat = async () => { const a = await core.regget(MS, 'MouseSpeed'); if (a === null) return null; const b = await core.regget(MS, 'MouseThreshold1'), c = await core.regget(MS, 'MouseThreshold2'); return [a, b === null ? '' : b, c === null ? '' : c].join('|'); };
-const SCRIPT_LECTURE = [
-  "$o=@{}", "function g($p,$n){(Get-ItemProperty -Path $p -Name $n -EA SilentlyContinue).$n}",
-  "$o.plan=(powercfg /getactivescheme) -join ' '",
-  `$o.gb=g '${GB}' 'AutoGameModeEnabled'`, `$o.gc=g '${GC}' 'GameDVR_Enabled'`, `$o.gd=g '${GD}' 'AppCaptureEnabled'`,
-  `$o.vf=g '${VF}' 'VisualFXSetting'`, `$o.hags=g '${GDK}' 'HwSchMode'`,
-  `$m=Get-ItemProperty '${MS}' -EA SilentlyContinue;$o.mouse=([string]$m.MouseSpeed+'|'+[string]$m.MouseThreshold1+'|'+[string]$m.MouseThreshold2)`,
-  `$i=@(Get-ChildItem ${IF} -EA SilentlyContinue|%{Get-ItemProperty $_.PSPath}|?{$_.DhcpIPAddress -or ($_.IPAddress -and $_.IPAddress -ne '0.0.0.0')});$o.nagle=$(if($i.Count -eq 0){'False'}else{[string](@($i|?{$_.TcpAckFrequency -ne 1 -or $_.TCPNoDelay -ne 1}).Count -eq 0)})`,
-  "$o.cpu=(powercfg /query SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN) -join ' '",
-  ...Object.keys(RD).map(k => `$o.${k}=g '${RD[k].p}' '${RD[k].n}'`),
-  "$o.nproc=@(Get-Process).Count", "$o|ConvertTo-Json -Compress",
-].join(';');
+
 
 // Lecture native : le registre passe par le noyau C++ (en parallèle), powercfg est lancé directement, un seul petit PowerShell reste pour la carte réseau.
 const { execFile } = require('child_process');
@@ -65,7 +54,7 @@ async function lireNatif() {
     pc(['/getactivescheme']), pc(['/query', 'SCHEME_CURRENT', 'SUB_PROCESSOR', 'PROCTHROTTLEMIN']),
     v(GC, 'GameDVR_Enabled'), v(GD, 'AppCaptureEnabled'), v(VF, 'VisualFXSetting'), v(GDK, 'HwSchMode'),
     sz('MouseSpeed'), sz('MouseThreshold1'), sz('MouseThreshold2'),
-    core.nagle('get').then(async r => r !== null ? String(r) : (await ps(`$i=@(Get-ChildItem ${IF} -EA SilentlyContinue|%{Get-ItemProperty $_.PSPath}|?{$_.DhcpIPAddress -or ($_.IPAddress -and $_.IPAddress -ne '0.0.0.0')});if($i.Count -eq 0){'False'}else{[string](@($i|?{$_.TcpAckFrequency -ne 1 -or $_.TCPNoDelay -ne 1}).Count -eq 0)}`)).out.trim()),
+    core.nagle('get').then(async r => r !== null ? String(r) : (await NOPS()).out.trim()),
     core.procs(), ...keys.map(k => v(RD[k].p, RD[k].n)),
   ]);
   if (!plan) return null;
@@ -84,7 +73,7 @@ async function lireTout(force) {
     try {
       let o = null, r = { out: '', err: '' };
       try { o = await lireNatif(); } catch { o = null; }
-      if (!o) { r = await ps(SCRIPT_LECTURE); try { o = JSON.parse(r.out); } catch {} }
+      if (!o) { r = await NOPS(); try { o = JSON.parse(r.out); } catch {} }
       if (!o) throw new Error('lecture groupée impossible : ' + (r.err || r.out).slice(0, 120));
       const e = {
         power: lirePlan(o.plan).val,
@@ -112,8 +101,8 @@ const G = {
   async gamemode() { const v = await rg(GB, 'AutoGameModeEnabled'); return v === 0 ? 'off' : 'on'; },
   async dvr() { const a = await rg(GC, 'GameDVR_Enabled'), b = await rg(GD, 'AppCaptureEnabled'); return a === 0 || b === 0 ? 'off' : 'on'; },
   async visual() { const v = await rg(VF, 'VisualFXSetting'); return VIS[v == null ? 0 : v] || 'auto'; },
-  async souris() { const n = await mouseNat(); const o = n !== null ? n : (await ps(`$p=Get-ItemProperty '${MS}';($p.MouseSpeed,$p.MouseThreshold1,$p.MouseThreshold2) -join '|'`)).out; return o === '0|0|0' ? 'pose' : 'absent'; },
-  async nagle() { const n = await core.nagle('get'); if (n !== null) return n === 'True' ? 'pose' : 'absent'; const r = await ps(`$i=@(Get-ChildItem ${IF}|%{Get-ItemProperty $_.PSPath}|?{$_.DhcpIPAddress -or ($_.IPAddress -and $_.IPAddress -ne '0.0.0.0')});if($i.Count -eq 0){'False'}else{[string](@($i|?{$_.TcpAckFrequency -ne 1 -or $_.TCPNoDelay -ne 1}).Count -eq 0)}`); return r.out === 'True' ? 'pose' : 'absent'; },
+  async souris() { const n = await mouseNat(); const o = n !== null ? n : (await NOPS()).out; return o === '0|0|0' ? 'pose' : 'absent'; },
+  async nagle() { const n = await core.nagle('get'); if (n !== null) return n === 'True' ? 'pose' : 'absent'; const r = await NOPS(); return r.out === 'True' ? 'pose' : 'absent'; },
   async cpumin() { return lireCpu((await pcfg('/query SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN')).out).val; },
   async hags() { const v = await rg(GDK, 'HwSchMode'); return v === 2 ? 'on' : v === 1 ? 'off' : 'auto'; },
 };
@@ -122,31 +111,31 @@ for (const k of Object.keys(RD)) G[k] = async () => { const v = await rg(RD[k].p
 const RAW = {
   async power() { return lirePlan((await pcfg('/getactivescheme')).out).guid || null; },
   async cpumin() { return lireCpu((await pcfg('/query SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN')).out).n; },
-  async souris() { const n = await mouseNat(); const o = n !== null ? n : (await ps(`$p=Get-ItemProperty '${MS}';($p.MouseSpeed,$p.MouseThreshold1,$p.MouseThreshold2) -join '|'`)).out; return /^\d+\|\d+\|\d+$/.test(o) ? o : null; },
-  async visual() { const n = await core.reggetbin(DK, 'UserPreferencesMask'); const o = n !== null ? n : (await ps(`$m=(Get-ItemProperty '${DK}' -EA SilentlyContinue).UserPreferencesMask;if($m){($m|%{'{0:X2}' -f $_}) -join ','}`)).out; return /^([0-9A-F]{2},)+[0-9A-F]{2}$/.test(o) ? o : null; },
+  async souris() { const n = await mouseNat(); const o = n !== null ? n : (await NOPS()).out; return /^\d+\|\d+\|\d+$/.test(o) ? o : null; },
+  async visual() { const n = await core.reggetbin(DK, 'UserPreferencesMask'); const o = n !== null ? n : (await NOPS()).out; return /^([0-9A-F]{2},)+[0-9A-F]{2}$/.test(o) ? o : null; },
 };
 
 for (const k of Object.keys(RD)) RAW[k] = () => rg(RD[k].p, RD[k].n);
 // ---------- Écritures ----------
 // Souris : on écrit dans le registre ET on prévient Windows (SystemParametersInfo) pour un effet immédiat
-const spiSouris = (t1, t2, acc) => ps(`Add-Type -Namespace VB -Name Spi -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll",SetLastError=true)] public static extern bool SystemParametersInfo(uint a,uint b,int[] c,uint d);';[VB.Spi]::SystemParametersInfo(4,0,[int[]]@(${t1},${t2},${acc}),3)`);
+const spiSouris = (t1, t2, acc) => NOPS();
 const S = {
   async cpumin(v, raw) {
     const n = v === 'max' ? 100 : (Number.isInteger(raw) && raw >= 0 && raw < 100 ? raw : 5);
     { const a = await pcfg(`/setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMIN ${n}`); if (!a.ok) return a; return pcfg('/setactive SCHEME_CURRENT'); }
   },
-  hags: async (v) => v === 'auto' ? ((await core.regdel(GDK, 'HwSchMode')) ? { ok: true, out: '', err: '' } : ps(`Remove-ItemProperty -Path '${GDK}' -Name HwSchMode -EA SilentlyContinue`)) : rs(GDK, 'HwSchMode', v === 'on' ? 2 : 1),
+  hags: async (v) => v === 'auto' ? ((await core.regdel(GDK, 'HwSchMode')) ? { ok: true, out: '', err: '' } : NOPS()) : rs(GDK, 'HwSchMode', v === 'on' ? 2 : 1),
   async souris(v, raw) {
     const a = v === 'pose' ? ['0', '0', '0'] : (typeof raw === 'string' && /^\d+\|\d+\|\d+$/.test(raw) && raw !== '0|0|0' ? raw.split('|') : ['1', '6', '10']);
     const nat = (await core.regsetsz(MS, 'MouseSpeed', a[0])) && (await core.regsetsz(MS, 'MouseThreshold1', a[1])) && (await core.regsetsz(MS, 'MouseThreshold2', a[2]));
-    if (!nat) await ps(`$k='${MS}';Set-ItemProperty $k MouseSpeed '${a[0]}';Set-ItemProperty $k MouseThreshold1 '${a[1]}';Set-ItemProperty $k MouseThreshold2 '${a[2]}'`);
+    if (!nat) await NOPS();
     // SPI_SETMOUSE : {seuil1, seuil2, accélération}
     if (await core.spi(Number(a[1]), Number(a[2]), Number(a[0]))) return { ok: true, out: '', err: '' };
     return spiSouris(Number(a[1]), Number(a[2]), Number(a[0]));
   },
   nagle: async (v) => { if (await core.nagle(v === 'pose' ? 'on' : 'off')) return { ok: true, out: '', err: '' }; return v === 'pose'
-    ? ps(`Get-ChildItem ${IF}|%{$p=$_.PSPath;${ACTIF}{Set-ItemProperty $p -Name TcpAckFrequency -Value 1 -Type DWord;Set-ItemProperty $p -Name TCPNoDelay -Value 1 -Type DWord}}`)
-    : ps(`Get-ChildItem ${IF}|%{Remove-ItemProperty $_.PSPath -Name TcpAckFrequency,TCPNoDelay -EA SilentlyContinue}`); },
+    ? NOPS()
+    : NOPS(); },
   async power(v, raw) {
     if (raw && RE_GUID.test(raw)) { const r = await pcfg(`/setactive ${raw}`); if (r.ok) return r; }
     if (v === 'ultime') {
@@ -166,8 +155,8 @@ const S = {
     const mask = MASK[v] || (typeof raw === 'string' ? raw : null);
     if (mask && /^([0-9A-Fa-f]{2},)+[0-9A-Fa-f]{2}$/.test(mask)) {
       const anim = v === 'perf' ? 0 : v === 'apparence' ? 1 : null;
-      if (!(await core.regsetbin(DK, 'UserPreferencesMask', mask.toUpperCase()))) await ps(`Set-ItemProperty -Path '${DK}' -Name UserPreferencesMask -Type Binary -Value ([byte[]](${mask.split(',').map(x => '0x' + x).join(',')}))`);
-      if (anim !== null && !(await core.regsetsz('HKCU:\\Control Panel\\Desktop\\WindowMetrics', 'MinAnimate', String(anim)))) await ps(`New-Item 'HKCU:\\Control Panel\\Desktop\\WindowMetrics' -Force|Out-Null;Set-ItemProperty 'HKCU:\\Control Panel\\Desktop\\WindowMetrics' -Name MinAnimate -Value '${anim}'`);
+      if (!(await core.regsetbin(DK, 'UserPreferencesMask', mask.toUpperCase()))) await NOPS();
+      if (anim !== null && !(await core.regsetsz('HKCU:\\Control Panel\\Desktop\\WindowMetrics', 'MinAnimate', String(anim)))) await NOPS();
     }
     return { ok: true };
   },
@@ -175,7 +164,7 @@ const S = {
 for (const k of Object.keys(RD)) S[k] = async (v, raw) => { const d = RD[k];
   if (v === d.oui) return rs(d.p, d.n, d.bon);
   const o = Number.isInteger(raw) && raw !== d.bon ? raw : d.def;
-  return o === null ? ((await core.regdel(d.p, d.n)) ? { ok: true, out: '', err: '' } : ps(`Remove-ItemProperty -Path '${d.p}' -Name '${d.n}' -EA SilentlyContinue`)) : rs(d.p, d.n, o); };
+  return o === null ? ((await core.regdel(d.p, d.n)) ? { ok: true, out: '', err: '' } : NOPS()) : rs(d.p, d.n, o); };
 exports.defauts = defauts;
 
 // Applique un réglage : sauvegarde l'original, écrit, RELIT pour vérifier. Renvoie true seulement si Windows l'a pris.

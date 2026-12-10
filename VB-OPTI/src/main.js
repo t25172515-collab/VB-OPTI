@@ -29,7 +29,6 @@ const urlOk = (u) => { try { const x = new URL(u); return ['http:', 'https:'].in
 const OV_DEF = { actif: false, auto: true, pos: 'hg', opacite: 0.8, hote: '1.1.1.1', champs: { fps: true, cpu: true, gpu: true, ram: true, ping: true, heure: false } };
 const ovCfg = () => { const s = store.get('ov') || {}; return { ...OV_DEF, ...s, champs: { ...OV_DEF.champs, ...(s.champs || {}) } }; };
 let compteC = null, ov = null, ovBusy = false, gpuV = null, gpuT = 0, pingV = null, pingT = 0;
-const GPU_CMD = "$c=(Get-Counter '\\GPU Engine(*)\\Utilization Percentage' -EA SilentlyContinue).CounterSamples;if($c){$m=0;foreach($g in ($c|Group-Object {if($_.InstanceName -match 'engtype_(\\w+)'){$Matches[1]}else{'x'}})){$v=($g.Group|Measure-Object CookedValue -Sum).Sum;if($v -gt $m){$m=$v}};[int][math]::Min(100,$m)}";
 let pmN = 0;
 // Sessions de suivi Windows oubliées (anciennes fermetures brutales) : elles bloquent les nouvelles et Windows n'en accepte que 64
 const etwNettoie = () => new Promise(r => exec('logman query -ets', { windowsHide: true, timeout: 15000 }, (e, o) => { const noms = [...String(o || '').matchAll(/^(VBOPTI_\w+)/gm)].map(m => m[1]); let k = 0; const suite = () => { if (k >= noms.length) { if (noms.length) journal.ecrire('Sessions de suivi oubliées nettoyées : ' + noms.length); return r(); } exec('logman stop ' + noms[k++] + ' -ets', { windowsHide: true, timeout: 8000 }, suite); }; suite(); }));
@@ -152,20 +151,14 @@ const API = {
     if (process.platform !== 'win32') return { ok: false, t: 'Disponible seulement sous Windows.' };
     const sys = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'), sd = path.join(sys, 'shutdown.exe');
     const lance = (exe, args) => new Promise(r => execFile(exe, args, { windowsHide: true, timeout: 20000 }, (e, o, er) => r(e ? { ok: false, msg: String(er || o || e.message).replace(/\s+/g, ' ').trim().slice(0, 160) } : { ok: true, msg: String(o || '').trim() })));
-    const psEnc = (script) => lance(path.join(sys, 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')]);
     const essais = [];
     await lance(sd, ['/a']); // annule un redémarrage déjà programmé
     // 1) méthode directe de Windows
     const a = await lance(sd, ['/r', '/fw', '/t', '10']); if (a.ok) { journal.ecrire('Redémarrage BIOS : méthode directe'); return { ok: true, mode: 'fw' }; } essais.push('directe : ' + a.msg);
     // 2) on demande nous-mêmes au firmware (UEFI) d'ouvrir son menu au prochain démarrage, puis on redémarre normalement
-    const FW = "$sig='[DllImport(\"kernel32.dll\",SetLastError=true)] public static extern uint GetFirmwareEnvironmentVariable(string n,string g,byte[] b,uint s);[DllImport(\"kernel32.dll\",SetLastError=true)] public static extern bool SetFirmwareEnvironmentVariable(string n,string g,byte[] b,uint s);[DllImport(\"advapi32.dll\",SetLastError=true)] public static extern bool OpenProcessToken(IntPtr h,uint a,out IntPtr t);[DllImport(\"advapi32.dll\",SetLastError=true)] public static extern bool LookupPrivilegeValue(string s,string n,out long l);[DllImport(\"advapi32.dll\",SetLastError=true)] public static extern bool AdjustTokenPrivileges(IntPtr t,bool d,ref TP n,int l,IntPtr p,IntPtr r);[StructLayout(LayoutKind.Sequential,Pack=1)] public struct TP{public int C;public long L;public int A;}';"
-      + "Add-Type -MemberDefinition $sig -Name FW -Namespace VB;$t=[IntPtr]::Zero;[VB.FW]::OpenProcessToken((Get-Process -Id $PID).Handle,0x28,[ref]$t)|Out-Null;$l=0L;[VB.FW]::LookupPrivilegeValue($null,'SeSystemEnvironmentPrivilege',[ref]$l)|Out-Null;"
-      + "$tp=New-Object VB.FW+TP;$tp.C=1;$tp.L=$l;$tp.A=2;[VB.FW]::AdjustTokenPrivileges($t,$false,[ref]$tp,0,[IntPtr]::Zero,[IntPtr]::Zero)|Out-Null;"
-      + "$g='{8be4df61-93ca-11d2-aa0d-00e098032b8c}';$b=New-Object byte[] 8;[void][VB.FW]::GetFirmwareEnvironmentVariable('OsIndications',$g,$b,8);$v=[BitConverter]::ToUInt64($b,0) -bor 1;"
-      + "if([VB.FW]::SetFirmwareEnvironmentVariable('OsIndications',$g,[BitConverter]::GetBytes([uint64]$v),8)){'OK'}else{'ERR '+[Runtime.InteropServices.Marshal]::GetLastWin32Error()}";
-    const f = await psEnc(FW);
-    if (f.ok && /OK/.test(f.msg)) { const r = await lance(sd, ['/r', '/t', '10']); if (r.ok) { journal.ecrire('Redémarrage BIOS : variable UEFI'); return { ok: true, mode: 'fw' }; } essais.push('reboot : ' + r.msg); }
-    else essais.push('UEFI : ' + (f.msg || 'refusé'));
+    const okU = await core.uefi();
+    if (okU) { const r = await lance(sd, ['/r', '/t', '10']); if (r.ok) { journal.ecrire('Redémarrage BIOS : variable UEFI'); return { ok: true, mode: 'fw' }; } essais.push('reboot : ' + r.msg); }
+    else essais.push('UEFI : refusé');
     // 3) menu bleu de Windows (Dépanner → Paramètres du micrologiciel UEFI)
     const c = await lance(sd, ['/r', '/o', '/t', '10']); if (c.ok) { journal.ecrire('Redémarrage BIOS : menu bleu (' + essais.join(' | ') + ')'); return { ok: true, mode: 'menu' }; } essais.push('menu bleu : ' + c.msg);
     journal.ecrire('Redémarrage BIOS impossible : ' + essais.join(' | '));
@@ -176,10 +169,6 @@ const API = {
   async live() {
     if (enJeu && liveCache.v && Date.now() - liveCache.t < 5000) return liveCache.v;
     const S = await mesureSys(), c = { currentLoad: S.cpu }, m = { active: S.ram, total: 100 }; if (S.gpu != null) gpuCache.v = S.gpu;
-    // GPU : la mesure Windows est lente (plusieurs secondes) → lancée en arrière-plan, on répond tout de suite avec la dernière valeur
-    if (S.gpu == null && !gpuCache.busy && Date.now() - gpuCache.t > 10000) { gpuCache.busy = true; gpuCache.t = Date.now();
-      ps(GPU_CMD)
-        .then(r => { gpuCache.v = r.out === '' ? null : Number(r.out); }).catch(() => {}).finally(() => { gpuCache.busy = false; }); }
     liveCache = { t: Date.now(), v: { cpu: Math.round(c.currentLoad), ram: Math.round(m.active / m.total * 100), gpu: gpuCache.v } }; return liveCache.v;
   },
   async etat() {
@@ -217,7 +206,7 @@ const API = {
   async optimiser() {
     const p = await API.plan(); let pr = Date.now() - (Number(store.get('prT')) || 0) < 7 * 864e5; // un point de restauration au plus tous les 7 jours (Windows en limite déjà un par jour)
     if (simu.actif()) { p.forEach(x => simu.note(`${x.k} : ${x.de} → ${x.a}`)); return { n: p.length, pr: true, simu: true }; }
-    if (!pr) { let okR = await require('./modules/core').restore('VB OPTI'); if (okR !== true) { const r = await ps("Checkpoint-Computer -Description 'VB OPTI' -RestorePointType MODIFY_SETTINGS -EA Stop"); okR = r.ok; } pr = okR; if (pr) { store.set('pr', true); store.set('prT', Date.now()); } }
+    if (!pr) { let okR = await require('./modules/core').restore('VB OPTI'); pr = okR === true; if (pr) { store.set('pr', true); store.set('prT', Date.now()); } }
     const echecs = [];
     for (const x of p) if (!await R.appliquer(x.k, x.a, '1clic')) echecs.push(x.k);
     return { n: p.length - echecs.length, pr, echecs };
@@ -225,8 +214,7 @@ const API = {
   // Relance VB OPTI en administrateur (Windows demande la confirmation UAC)
   relancerAdmin() {
     return new Promise(res => {
-      const a = app.isPackaged ? '' : ` -ArgumentList '${app.getAppPath().replace(/'/g, "''")}'`;
-      execFile('powershell.exe', ['-NoProfile', '-Command', `Start-Process -FilePath '${process.execPath.replace(/'/g, "''")}'${a} -Verb RunAs`], { windowsHide: true }, e => { if (!e) setTimeout(() => app.quit(), 500); res(!e); });
+      core.runas(process.execPath, app.isPackaged ? [] : [app.getAppPath()]).then(ok => { if (ok) setTimeout(() => app.quit(), 500); res(ok); });
     });
   },
   restaurer: () => R.restaurer(),
@@ -253,19 +241,16 @@ const API = {
   async priorite(nom) {
     const g = GAMES.find(x => x.nom === nom); if (!g) return 0;
     { const n = await core.prio('High', g.proc.split('|')); if (n !== null) return n; }
-    const r = await ps(`$n=0;Get-Process -Name ${g.proc.split('|').map(x => "'" + x + "'").join(',')} -EA SilentlyContinue|%{$_.PriorityClass='High';$n++};$n`);
-    return Number(r.out.split('\n').pop()) || 0;
+    return 0;
   },
   async latence(h) {
     if (!/^[A-Za-z0-9.\-]{1,253}$/.test(h)) return null;
     const nat = await core.ping(h, 4, 2000); if (nat) return nat.length ? [Math.round(nat.reduce((x, y) => x + y, 0) / nat.length), Math.min(...nat), Math.max(...nat)] : [];
-    const r = await ps(`$p=Test-Connection '${h}' -Count 4 -EA SilentlyContinue|Select-Object -ExpandProperty ResponseTime;if($p){$m=$p|Measure-Object -Average -Minimum -Maximum;(([int]$m.Average),([int]$m.Minimum),([int]$m.Maximum)) -join ','}`);
-    return r.out ? r.out.split(',').map(Number) : [];
+    return [];
   },
   async inputlag() {
     const hzn = await core.hz();
-    const r = hzn ? { out: String(hzn) } : await ps('(Get-CimInstance Win32_VideoController|Where-Object CurrentRefreshRate|Select-Object -First 1).CurrentRefreshRate');
-    const hz = Number(r.out) || 60;
+    const hz = Number(hzn) || 60;
     return { hz, ms: (1000 / hz).toFixed(1), souris: await R.lire('souris'), nagle: await R.lire('nagle') };
   },
   prefsGet() { const c = { tray: false, autostart: false, notif: true, test: false, simu: false, raccourci: false, fluide: false, theme: '#ffffff', ...(store.get('prefs') || {}) }; if (!THEMES.includes(c.theme)) c.theme = '#ffffff';
@@ -390,7 +375,7 @@ Object.assign(API, require('./modules/carte')({ ps, store, API, GAMES }));
 Object.assign(API, require('./modules/maxperf')({ store, API, R, ps }));
 { const LS = require('./modules/latsys'); API.testGouv = async () => { if (global.VB_JEU) return { ok: false, t: 'Un jeu tourne : le test se fait hors partie.' }; const r = await core.testGouv(); journal.ecrire('Test OPTI JEUX : ' + r.t); return r; }; API.latSys = () => LS.mesure(); API.latSysHist = () => LS.historique(); API.msiEtat = () => LS.msiEtat(); API.msiSet = (a) => LS.msiSet(a); API.mpoEtat = () => LS.mpoEtat(); API.mpoSet = (a) => LS.mpoSet(a); }
 API.bootTemps = async () => { // temps de démarrage mesuré par Windows (journal Diagnostics-Performance, événement 100)
-  try { const r = await ps("Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Diagnostics-Performance/Operational';Id=100} -MaxEvents 6 -EA Stop|ForEach-Object{$x=[xml]$_.ToXml();$b=($x.Event.EventData.Data|Where-Object Name -eq 'BootTime').'#text';\"$($_.TimeCreated.ToString('o'))|$b\"}"); return (r.out || '').split('\n').map(l => l.trim().split('|')).filter(x => x.length === 2 && Number(x[1]) > 0).map(x => ({ d: x[0], s: Math.round(Number(x[1]) / 100) / 10 })); } catch { return []; }
+  try { const ev = await core.evt('Microsoft-Windows-Diagnostics-Performance/Operational', '*[System[(EventID=100)]]', 6); return (ev || []).map(x => { const d = (/SystemTime='([^']+)'/.exec(x) || [])[1], b = (/Name='BootTime'[^>]*>(\d+)</.exec(x) || [])[1]; return { d, b: Number(b) }; }).filter(x => x.d && x.b > 0).map(x => ({ d: x.d, s: Math.round(x.b / 100) / 10 })); } catch { return []; }
 };
 setTimeout(() => { try { API.live(); } catch {} }, 2500); // préchauffe la mesure de la carte graphique : le tableau de bord n'affiche plus « n/d » au premier affichage
 Object.assign(API, require('./modules/acces')({ store, journal, getWin: () => win, API }));

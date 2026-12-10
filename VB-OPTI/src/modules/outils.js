@@ -4,6 +4,7 @@ const { app, net } = require('electron');
 const fs = require('fs'), path = require('path');
 const R = require('./reglages'), simu = require('./simu'), journal = require('./journal');
 
+const core = require('./core');
 module.exports = ({ ps, store, API }) => {
   const EST_ADMIN = "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)";
 
@@ -32,9 +33,8 @@ module.exports = ({ ps, store, API }) => {
   // ---------- FiveM : lancement sans mode administrateur (FiveM uniquement) ----------
   // Windows garde ce choix dans « AppCompatFlags\Layers » (case « Exécuter en tant qu'administrateur » des propriétés). On retire UNIQUEMENT cette case,
   // et seulement pour les programmes situés dans un dossier FiveM. Les autres applications et les réglages généraux de Windows ne sont pas touchés.
-  const FIVEM_SCAN = "$o=@();foreach($h in 'HKCU:','HKLM:'){$k=$h+'\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers';if(Test-Path $k){$p=Get-ItemProperty $k;foreach($n in $p.PSObject.Properties.Name){if($n -match '\\\\FiveM[^\\\\]*\\\\' -and $n -match '\\.exe$' -and ([string]$p.$n) -match 'RUNASADMIN'){$o+=[pscustomobject]@{h=$h;n=$n;v=[string]$p.$n}}}}};ConvertTo-Json -InputObject @($o) -Compress";
-  const fivemLire = async () => { const r = await ps(FIVEM_SCAN); try { const v = JSON.parse(r.out || '[]'); return Array.isArray(v) ? v : [v]; } catch { return []; } };
   const lk = (h) => h + '\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers';
+  const fivemLire = async () => { const o = []; for (const h of ['HKCU:', 'HKLM:']) { const e = await core.regEnum(lk(h)); for (const x of (e && e.v) || []) if (/\\FiveM[^\\]*\\/.test(x.n) && /\.exe$/i.test(x.n) && /RUNASADMIN/.test(String(x.v))) o.push({ h, n: x.n, v: String(x.v) }); } return o; };
   const FIVEM = {
     async fivemAdminEtat() { const l = await fivemLire(); return { admin: l.length > 0, n: l.length, sans: !!store.get('fivemSansAdmin') }; },
     async fivemAdminOff() {
@@ -42,13 +42,13 @@ module.exports = ({ ps, store, API }) => {
       if (!l.length) return true;
       const sv = store.get('fivemAdmin') || []; for (const x of l) if (!sv.some(y => y.h === x.h && y.n === x.n)) sv.push(x); store.set('fivemAdmin', sv);
       for (const x of l) { const nv = x.v.replace(/\s*RUNASADMIN/ig, '').trim(), esc = x.n.replace(/'/g, "''");
-        await ps(nv === '' || nv === '~' ? `Remove-ItemProperty -Path '${lk(x.h)}' -Name '${esc}' -EA SilentlyContinue` : `Set-ItemProperty -Path '${lk(x.h)}' -Name '${esc}' -Value '${nv.replace(/'/g, "''")}'`); }
+        if (nv === '' || nv === '~') await core.regdel(lk(x.h), x.n); else await core.regsetsz(lk(x.h), x.n, nv); }
       const ok = (await fivemLire()).length === 0;
       if (ok) { push('FiveM : lancement en administrateur désactivé', { fn: 'fivemAdminRestaurer', arg: null }); journal.ecrire('FiveM : mode administrateur désactivé (' + l.length + ' programme(s))'); }
       return ok;
     },
     async fivemAdminRestaurer() { // remet la case comme avant (annulation)
-      for (const x of store.get('fivemAdmin') || []) { const esc = x.n.replace(/'/g, "''"); await ps(`New-Item -Path '${lk(x.h)}' -Force|Out-Null;Set-ItemProperty -Path '${lk(x.h)}' -Name '${esc}' -Value '${x.v.replace(/'/g, "''")}'`); }
+      for (const x of store.get('fivemAdmin') || []) { await core.regsetsz(lk(x.h), x.n, x.v); }
       store.set('fivemAdmin', []); store.set('fivemSansAdmin', false); return true;
     },
   };
@@ -70,7 +70,7 @@ module.exports = ({ ps, store, API }) => {
         const buf = Buffer.from(await d.arrayBuffer()); if (buf.length < 200000 || buf.slice(0, 2).toString() !== 'PK') return { ok: false, t: "Le fichier téléchargé n'est pas une archive valide." };
         const dir = LHM(); fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
         const zip = path.join(dir, 'lhm.zip'); fs.writeFileSync(zip, buf);
-        let ex = await require('./powershell').dezipper(zip, dir); if (!ex.ok) ex = await ps(`Expand-Archive -LiteralPath '${esq(zip)}' -DestinationPath '${esq(dir)}' -Force`); try { fs.unlinkSync(zip); } catch {}
+        let ex = await require('./powershell').dezipper(zip, dir);  try { fs.unlinkSync(zip); } catch {}
         if (!ex.ok || !lhmDll()) return { ok: false, t: "Archive téléchargée mais illisible (LibreHardwareMonitorLib.dll introuvable)." };
         journal.ecrire('LibreHardwareMonitor installé : ' + a.name); return { ok: true, v: j.tag_name || '' };
       } catch (e) { journal.ecrire('LibreHardwareMonitor : ' + e.message); return { ok: false, t: 'Pas de connexion à Internet, ou GitHub est inaccessible.' }; }

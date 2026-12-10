@@ -1,21 +1,21 @@
 // Page « Performance max » : un seul bouton applique le maximum de performance et le minimum de latence, un seul bouton remet tout.
 // Rien de nouveau n'est inventé ici : on appelle les mêmes fonctions que les autres pages (réglages Windows, graphismes, FPS Boost, Sans délai, réseau).
 const core = require('./core');
-module.exports = ({ store, API, R, ps }) => {
+module.exports = ({ store, API, R }) => {
   const DXK = 'HKCU:\\Software\\Microsoft\\DirectX\\UserGpuPreferences';
   // « Optimisations pour les jeux en fenêtré » de Windows 11 : le jeu en plein écran fenêtré passe en affichage direct (moins de délai). Valeur d'origine gardée.
   async function dxFenetre(on) {
     if (on) {
       const rv = await core.regget(DXK, 'DirectXUserGlobalSettings');
-      const r = rv !== null ? { out: rv === '' ? 'NONE' : rv } : await ps(`$k='${DXK}';if(-not(Test-Path $k)){New-Item $k -Force|Out-Null};$v=(Get-ItemProperty $k -Name DirectXUserGlobalSettings -EA SilentlyContinue).DirectXUserGlobalSettings;if($null -eq $v){'NONE'}else{$v}`);
+      const r = { out: rv === null || rv === '' ? 'NONE' : rv };
       const av = (r.out || '').trim(); if (!store.get('dxAvant')) store.set('dxAvant', av || 'NONE');
       if (/SwapEffectUpgradeEnable=1/i.test(av)) return true;
       const nv = (av && av !== 'NONE' ? av.replace(/SwapEffectUpgradeEnable=\d;?/i, '').replace(/;?$/, ';') : '') + 'SwapEffectUpgradeEnable=1;';
-      if (!(await core.regsetsz(DXK, 'DirectXUserGlobalSettings', nv.replace(/'/g, '')))) await ps(`Set-ItemProperty '${DXK}' -Name DirectXUserGlobalSettings -Value '${nv.replace(/'/g, '')}' -EA Stop`); return true;
+      if (!(await core.regsetsz(DXK, 'DirectXUserGlobalSettings', nv.replace(/'/g, '')))) null; return true;
     }
     const av = store.get('dxAvant'); if (!av) return false;
-    if (av === 'NONE') { if (!(await core.regdel(DXK, 'DirectXUserGlobalSettings'))) await ps(`Remove-ItemProperty '${DXK}' -Name DirectXUserGlobalSettings -EA SilentlyContinue`); }
-    else if (!(await core.regsetsz(DXK, 'DirectXUserGlobalSettings', String(av).replace(/'/g, '')))) await ps(`Set-ItemProperty '${DXK}' -Name DirectXUserGlobalSettings -Value '${String(av).replace(/'/g, '')}' -EA SilentlyContinue`);
+    if (av === 'NONE') { if (!(await core.regdel(DXK, 'DirectXUserGlobalSettings'))) null; }
+    else if (!(await core.regsetsz(DXK, 'DirectXUserGlobalSettings', String(av).replace(/'/g, '')))) null;
     store.set('dxAvant', null); return true;
   }
   const defauts = () => (R && R.defauts) || {};

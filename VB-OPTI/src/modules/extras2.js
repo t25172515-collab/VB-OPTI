@@ -10,7 +10,7 @@ module.exports = ({ ps, store, API, GAMES, N, notify, journal }) => {
   // ---------- 1) Réparation d'un jeu ----------
   async function jeuReparer(nom) {
     const g = GAMES.find(x => x.nom === nom); if (!g) return { ok: false, t: 'Jeu inconnu.' };
-    const pl = await require('./core').procs(); const r = pl ? { out: pl.map(x => x.toLowerCase()).join('\n') } : await ps("(Get-Process -EA SilentlyContinue|ForEach-Object{$_.ProcessName}) -join \"`n\"");
+    const pl = await require('./core').procs(); const r = pl ? { out: pl.map(x => x.toLowerCase()).join('\n') } : { out: '' };
     if (r.out.split(/\r?\n/).some(n => GAMES.match(g, n))) return { ok: false, t: nom + ' est ouvert : ferme-le complètement (et son lanceur si besoin), puis réessaie.' };
     const faits = [], conseils = [];
     for (const [k, l] of g.caches || []) { try { await N.vider(k); faits.push(l + ' : vidé (il se reconstruit au prochain lancement)'); } catch {} }
@@ -28,7 +28,8 @@ module.exports = ({ ps, store, API, GAMES, N, notify, journal }) => {
   let PC = null;
   async function piloteEtat() {
     if (PC && Date.now() - PC.t < 60000) return PC.v;
-    const r = await ps("Get-CimInstance Win32_VideoController|ForEach-Object{[pscustomobject]@{n=[string]$_.Name;v=[string]$_.DriverVersion;d=if($_.DriverDate){$_.DriverDate.ToString('yyyy-MM-dd')}else{''}}}|ConvertTo-Json -Compress");
+    const vc = await require('./core').wmi('ROOT\\CIMV2', 'SELECT Name,DriverVersion,DriverDate FROM Win32_VideoController'); const dfm = (x) => /^\d{8}/.test(x || '') ? x.slice(0, 4) + '-' + x.slice(4, 6) + '-' + x.slice(6, 8) : '';
+    const r = { out: JSON.stringify((vc || []).map(x => ({ n: x.Name, v: x.DriverVersion, d: dfm(x.DriverDate) }))) };
     const l = tab(json(r.out)).filter(x => x && x.n && !/basic|remote|virtual|parsec|meta|microsoft/i.test(x.n)).map(x => {
       const t = Date.parse(x.d), j = isNaN(t) ? null : Math.floor((Date.now() - t) / 864e5), v = /nvidia|geforce|rtx|gtx|quadro/i.test(x.n) ? 'nvidia' : /radeon|amd/i.test(x.n) ? 'amd' : /intel|uhd|iris|arc/i.test(x.n) ? 'intel' : 'autre';
       return { nom: x.n, version: x.v, date: x.d, jours: j, vieux: j != null && j > 180, vendeur: v, lien: v === 'nvidia' ? 'pilotesNvidia' : v === 'intel' ? 'pilotesIntel' : 'pilotes' };
@@ -46,7 +47,7 @@ module.exports = ({ ps, store, API, GAMES, N, notify, journal }) => {
     const out = { ping: [], dl: null, ul: null, perte: null, gigue: null, avis: [] };
     for (const [n, u] of HOTES) { await chrono(u); const m = []; let rate = 0; for (let i = 0; i < 4; i++) { const t = await chrono(u); if (t == null) rate++; else m.push(t); } out.ping.push({ nom: n, ms: med(m), echecs: rate }); }
     const pn = await require('./core').ping('1.1.1.1', 15, 1500);
-    const p = pn ? { out: pn.length + '|' + pn.join(',') } : await ps('$r=@(Test-Connection 1.1.1.1 -Count 15 -EA SilentlyContinue|ForEach-Object{$_.ResponseTime});"$($r.Count)|"+($r -join \',\')');
+    const p = pn ? { out: pn.length + '|' + pn.join(',') } : { out: '0|' };
     { const [c, l] = p.out.split('|'), v = (l || '').split(',').filter(Boolean).map(Number); out.perte = Math.max(0, Math.round((15 - Number(c || 0)) / 15 * 100)); if (v.length > 1) out.gigue = Math.round(v.slice(1).reduce((a, x, i) => a + Math.abs(x - v[i]), 0) / (v.length - 1)); }
     try { const t = Date.now(); const r = await net.fetch('https://speed.cloudflare.com/__down?bytes=20000000', { headers: { 'User-Agent': 'VB-OPTI' }, signal: AbortSignal.timeout(12000) }); const b = await r.arrayBuffer(); out.dl = Math.round(b.byteLength * 8 / ((Date.now() - t) / 1000) / 1e6); } catch {}
     try { const buf = Buffer.alloc(6e6, 1), t = Date.now(); const r = await net.fetch('https://speed.cloudflare.com/__up', { method: 'POST', body: buf, headers: { 'User-Agent': 'VB-OPTI', 'Content-Type': 'application/octet-stream' }, signal: AbortSignal.timeout(12000) }); await r.arrayBuffer(); out.ul = Math.round(buf.length * 8 / ((Date.now() - t) / 1000) / 1e6); } catch {}
@@ -64,7 +65,10 @@ module.exports = ({ ps, store, API, GAMES, N, notify, journal }) => {
 
   // ---------- 6) Santé des disques ----------
   async function disquesEtat() {
-    const r = await ps("$d=@(Get-PhysicalDisk -EA SilentlyContinue|ForEach-Object{$c=$_|Get-StorageReliabilityCounter -EA SilentlyContinue;[pscustomobject]@{n=[string]$_.FriendlyName;t=[string]$_.MediaType;s=[int64]$_.Size;h=[string]$_.HealthStatus;w=$c.Wear;tp=$c.Temperature;ph=$c.PowerOnHours;e=$c.ReadErrorsTotal}});$v=@(Get-Volume -EA SilentlyContinue|Where-Object{$_.DriveLetter -and $_.DriveType -eq 'Fixed'}|ForEach-Object{[pscustomobject]@{l=[string]$_.DriveLetter;s=[int64]$_.Size;f=[int64]$_.SizeRemaining}});@{d=$d;v=$v}|ConvertTo-Json -Depth 4 -Compress");
+    const core = require('./core'), ST = 'ROOT\\Microsoft\\Windows\\Storage';
+    const [pd, rc, lg] = await Promise.all([core.wmi(ST, 'SELECT DeviceId,FriendlyName,MediaType,Size,HealthStatus FROM MSFT_PhysicalDisk'), core.wmi(ST, 'SELECT DeviceId,Wear,Temperature,PowerOnHours,ReadErrorsTotal FROM MSFT_StorageReliabilityCounter'), core.wmi('ROOT\\CIMV2', 'SELECT DeviceID,Size,FreeSpace FROM Win32_LogicalDisk WHERE DriveType=3')]);
+    const MT = { 3: 'HDD', 4: 'SSD', 5: 'SCM' }, HS = { 0: 'Healthy', 1: 'Warning', 2: 'Unhealthy' };
+    const r = { out: JSON.stringify({ d: (pd || []).map(x => { const c = (rc || []).find(y => String(y.DeviceId) === String(x.DeviceId)) || {}; return { n: String(x.FriendlyName || ''), t: MT[x.MediaType] || 'Unspecified', s: Number(x.Size) || 0, h: HS[x.HealthStatus] || '', w: c.Wear, tp: c.Temperature, ph: c.PowerOnHours, e: c.ReadErrorsTotal }; }), v: (lg || []).map(x => ({ l: String(x.DeviceID || '').replace(':', ''), s: Number(x.Size) || 0, f: Number(x.FreeSpace) || 0 })) }) };
     const j = json(r.out); if (!j) return { ok: false, t: 'Windows n\'a pas donné l\'état des disques (lance VB OPTI en administrateur).' };
     const d = tab(j.d).map(x => { const ssd = /ssd|nvme|solid/i.test(x.t), pb = []; if (x.h && x.h !== 'Healthy') pb.push('Windows signale un problème (' + x.h + ') : sauvegarde tes fichiers importants.');
       if (x.w != null && x.w >= 80) pb.push('Usure élevée (' + x.w + ' %) : pense à le remplacer bientôt.'); if (x.tp && x.tp >= (ssd ? 70 : 55)) pb.push('Température élevée (' + x.tp + ' °C) : vérifie la ventilation du boîtier.'); if (x.e > 0) pb.push(x.e + ' erreurs de lecture.');

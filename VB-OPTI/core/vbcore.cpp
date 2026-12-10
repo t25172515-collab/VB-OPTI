@@ -23,6 +23,9 @@
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
 #include <icmpapi.h>
+#include <setupapi.h>
+#include <wbemidl.h>
+#include <objbase.h>
 #include <pdh.h>
 #include <pdhmsg.h>
 #include <string>
@@ -1037,6 +1040,225 @@ static int restoreCmd(const std::vector<W>& a) {
   if (ok && code == 0) { out("ok"); return 0; } out("echec " + std::to_string((unsigned long)code)); return 1;
 }
 
+// ---------- Carte réseau native (remplace Get-NetAdapter / Set-NetAdapterAdvancedProperty / Restart-NetAdapter) ----------
+static const W CLSNET = L"SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e972-e325-11ce-bfc1-08002be10318}";
+static bool rdSz(HKEY k, const W& n, W& o) { DWORD t = 0, sz = 0; if (RegQueryValueExW(k, n.c_str(), nullptr, &t, nullptr, &sz) != ERROR_SUCCESS || (t != REG_SZ && t != REG_EXPAND_SZ)) return false; std::vector<wchar_t> b(sz / 2 + 2, 0); DWORD s2 = sz; if (RegQueryValueExW(k, n.c_str(), nullptr, &t, (LPBYTE)b.data(), &s2) != ERROR_SUCCESS) return false; o = W(b.data()); return true; }
+static bool rdDw(HKEY k, const W& n, DWORD& v) { DWORD t = 0, sz = 4; return RegQueryValueExW(k, n.c_str(), nullptr, &t, (LPBYTE)&v, &sz) == ERROR_SUCCESS && t == REG_DWORD; }
+static W nicSub(const W& guid) { HKEY k; if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, CLSNET.c_str(), 0, KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) return W();
+  W res; for (DWORD i = 0;; i++) { wchar_t nm[64]; DWORD ln = 64; if (RegEnumKeyExW(k, i, nm, &ln, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break; HKEY s; if (RegOpenKeyExW(k, nm, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &s) != ERROR_SUCCESS) continue; W id; bool ok = rdSz(s, L"NetCfgInstanceId", id) && minus(id) == minus(guid); RegCloseKey(s); if (ok) { res = nm; break; } }
+  RegCloseKey(k); return res; }
+static W nicPath(const W& sub) { return L"HKLM\\" + CLSNET + L"\\" + sub; }
+static bool kwOk(const W& s) { if (s.empty() || s.size() > 80) return false; for (wchar_t c : s) if (!(iswalnum(c) || c == L'*' || c == L'_')) return false; return true; }
+static bool guidOk(const W& s) { if (s.size() < 36 || s.size() > 40) return false; for (wchar_t c : s) if (!(iswxdigit(c) || c == L'-' || c == L'{' || c == L'}')) return false; return true; }
+static bool paramMatch(const W& desc, const W& kw) { W d = minus(desc); static const wchar_t* m[] = { L"energy", L"green", L"conomie", L"power saving", L"eee", L"énergie" }; for (auto x : m) if (d.find(x) != W::npos) return true; W k = minus(kw); return k == L"*eee" || k.find(L"powersaving") != W::npos || k.find(L"greenethernet") != W::npos; }
+static int nicListCmd() {
+  ULONG sz = 32768; std::vector<char> b(sz); IP_ADAPTER_ADDRESSES* aa = (IP_ADAPTER_ADDRESSES*)b.data(); ULONG r = GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr, aa, &sz);
+  if (r == ERROR_BUFFER_OVERFLOW) { b.resize(sz); aa = (IP_ADAPTER_ADDRESSES*)b.data(); r = GetAdaptersAddresses(AF_UNSPEC, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER, nullptr, aa, &sz); }
+  if (r != NO_ERROR) { err("liste des cartes impossible"); return 2; }
+  std::string s = "["; bool first = true; std::map<W, bool> vus;
+  for (; aa; aa = aa->Next) {
+    if (aa->OperStatus != IfOperStatusUp || (aa->IfType != IF_TYPE_ETHERNET_CSMACD && aa->IfType != IF_TYPE_IEEE80211)) continue;
+    int wn = MultiByteToWideChar(CP_ACP, 0, aa->AdapterName, -1, nullptr, 0); W guid((size_t)wn, L'\0'); MultiByteToWideChar(CP_ACP, 0, aa->AdapterName, -1, &guid[0], wn); guid.resize(wcslen(guid.c_str())); if (vus[guid]) continue; vus[guid] = true;
+    W sub = nicSub(guid); if (sub.empty()) continue; HKEY k; if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, (CLSNET + L"\\" + sub).c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) continue;
+    DWORD ch = 0; rdDw(k, L"Characteristics", ch); if (!(ch & 4)) { RegCloseKey(k); continue; } // 4 = carte physique (les cartes virtuelles sont ignorées)
+    DWORD pc = 0; bool hasPc = rdDw(k, L"PnPCapabilities", pc);
+    std::string adv = "[", lat = "["; bool fa = true, fl = true;
+    HKEY np; if (RegOpenKeyExW(k, L"Ndi\\Params", 0, KEY_ENUMERATE_SUB_KEYS | KEY_QUERY_VALUE | KEY_WOW64_64KEY, &np) == ERROR_SUCCESS) {
+      for (DWORD i = 0;; i++) { wchar_t kw[128]; DWORD ln = 128; if (RegEnumKeyExW(np, i, kw, &ln, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break; HKEY pk; if (RegOpenKeyExW(np, kw, 0, KEY_QUERY_VALUE | KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY, &pk) != ERROR_SUCCESS) continue;
+        W desc; rdSz(pk, L"ParamDesc", desc); W K = kw; bool isLat = K == L"*InterruptModeration" || K == L"*FlowControl" || K == L"*LsoV2IPv4" || K == L"*LsoV2IPv6"; bool isEco = paramMatch(desc, K);
+        if (isLat || isEco) { W rv; if (!rdSz(k, K, rv)) { RegCloseKey(pk); continue; } W disp = rv; HKEY ek; if (RegOpenKeyExW(pk, L"enum", 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &ek) == ERROR_SUCCESS) { W t; if (rdSz(ek, rv, t)) disp = t; RegCloseKey(ek); }
+          std::string o = "{\"p\":\"" + jesc(desc) + "\",\"kw\":\"" + jesc(K) + "\",\"v\":\"" + jesc(disp) + "\",\"rv\":\"" + jesc(rv) + "\"}"; if (isEco) { if (!fa) adv += ","; adv += o; fa = false; } if (isLat) { if (!fl) lat += ","; lat += o; fl = false; } }
+        RegCloseKey(pk); }
+      RegCloseKey(np); }
+    adv += "]"; lat += "]"; W desc2; rdSz(k, L"DriverDesc", desc2); RegCloseKey(k);
+    if (!first) s += ","; first = false;
+    s += "{\"n\":\"" + jesc(aa->FriendlyName ? W(aa->FriendlyName) : W()) + "\",\"d\":\"" + jesc(desc2) + "\",\"g\":\"" + jesc(guid) + "\",\"pc\":" + (hasPc ? std::to_string((unsigned long)pc) : std::string("null")) + ",\"adv\":" + adv + ",\"lat\":" + lat + "}";
+  }
+  out(s + "]"); return 0;
+}
+// nic set <guid> <mot-clé> <valeur> : écrit une propriété avancée (avec journal) ; nic pnp <guid> <valeur> : PnPCapabilities (avec journal)
+// nic put <guid> <mot-clé> <S|D|del> [valeur] : pareil SANS journal (pour remettre l'ancienne valeur)
+static int nicRestartCmd(const W& guid) {
+  W sub = nicSub(guid); if (sub.empty()) return 2; HKEY k; if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, (CLSNET + L"\\" + sub).c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) return 2;
+  W inst; bool ok = rdSz(k, L"DeviceInstanceID", inst); RegCloseKey(k); if (!ok) { err("identifiant du peripherique introuvable"); return 2; }
+  HMODULE m = LoadLibraryW(L"setupapi.dll"); if (!m) return 2;
+  typedef HDEVINFO(WINAPI* fCreate)(const GUID*, HWND); typedef BOOL(WINAPI* fOpen)(HDEVINFO, PCWSTR, HWND, DWORD, PSP_DEVINFO_DATA); typedef BOOL(WINAPI* fSet)(HDEVINFO, PSP_DEVINFO_DATA, PSP_CLASSINSTALL_HEADER, DWORD); typedef BOOL(WINAPI* fCall)(DI_FUNCTION, HDEVINFO, PSP_DEVINFO_DATA); typedef BOOL(WINAPI* fDest)(HDEVINFO);
+  auto c1 = (fCreate)GetProcAddress(m, "SetupDiCreateDeviceInfoList"); auto o1 = (fOpen)GetProcAddress(m, "SetupDiOpenDeviceInfoW"); auto s1 = (fSet)GetProcAddress(m, "SetupDiSetClassInstallParamsW"); auto k1 = (fCall)GetProcAddress(m, "SetupDiCallClassInstaller"); auto d1 = (fDest)GetProcAddress(m, "SetupDiDestroyDeviceInfoList");
+  if (!c1 || !o1 || !s1 || !k1 || !d1) return 2; HDEVINFO h = c1(nullptr, nullptr); if (h == INVALID_HANDLE_VALUE) return 2; SP_DEVINFO_DATA di; memset(&di, 0, sizeof(di)); di.cbSize = sizeof(di); int rr = 2;
+  if (o1(h, inst.c_str(), nullptr, 0, &di)) { SP_PROPCHANGE_PARAMS pp; memset(&pp, 0, sizeof(pp)); pp.ClassInstallHeader.cbSize = sizeof(SP_CLASSINSTALL_HEADER); pp.ClassInstallHeader.InstallFunction = DIF_PROPERTYCHANGE; pp.StateChange = DICS_PROPCHANGE; pp.Scope = DICS_FLAG_GLOBAL; pp.HwProfile = 0; if (s1(h, &di, &pp.ClassInstallHeader, sizeof(pp)) && k1(DIF_PROPERTYCHANGE, h, &di)) rr = 0; }
+  d1(h); return rr;
+}
+static int nicCmd(const std::vector<W>& a) {
+  if (a.empty()) return nicListCmd();
+  if (a.size() < 2 || !guidOk(a[1])) { err("usage nic"); return 2; }
+  if (a[0] == L"restart") return nicRestartCmd(a[1]);
+  W sub = nicSub(a[1]); if (sub.empty()) { err("carte introuvable"); return 2; } W path = nicPath(sub);
+  if (a[0] == L"set" && a.size() == 4 && kwOk(a[2])) { bool lat = a[2] == L"*InterruptModeration" || a[2] == L"*FlowControl" || a[2] == L"*LsoV2IPv4" || a[2] == L"*LsoV2IPv6"; return jsetCmd({ lat ? L"carte-lat" : L"carte", path, a[2], L"S", a[3] }); }
+  if (a[0] == L"pnp" && a.size() == 3) return jsetCmd({ L"carte", path, L"PnPCapabilities", L"D", a[2] });
+  if (a[0] == L"put" && a.size() >= 4 && kwOk(a[2])) { if (a[3] == L"del") return regdel(path, a[2]); if (a.size() != 5) return 2; return a[3] == L"S" ? regsetsz(path, a[2], a[4]) : regset(path, a[2], a[4]); }
+  err("usage nic"); return 2;
+}
+
+// ---------- DNS (mesure) et priorité réseau des jeux (QoS) natifs ----------
+// dnsbench <serveur> <nom>... : envoie une vraie requête DNS (UDP 53) et rend la moyenne en ms (0 = pas de réponse)
+static int dnsbenchCmd(const std::vector<W>& a) {
+  if (a.size() < 2) { err("usage dnsbench"); return 2; }
+  WSADATA wd; if (WSAStartup(MAKEWORD(2, 2), &wd)) return 2; std::string srv = u8(a[0]); sockaddr_in sa; memset(&sa, 0, sizeof(sa)); sa.sin_family = AF_INET; sa.sin_port = htons(53);
+  if (InetPtonA(AF_INET, srv.c_str(), &sa.sin_addr) != 1) { err("adresse invalide"); WSACleanup(); return 2; }
+  double tot = 0; int n = 0;
+  for (size_t i = 1; i < a.size(); i++) {
+    std::string nom = u8(a[i]); std::string q; q += (char)(0x56 + i); q += (char)0xB0; q += (char)1; q += (char)0; q += (char)0; q += (char)1; q.append(6, '\0'); size_t p = 0;
+    while (p <= nom.size()) { size_t e = nom.find('.', p); if (e == std::string::npos) e = nom.size(); if (e - p > 63) break; q += (char)(e - p); q += nom.substr(p, e - p); p = e + 1; if (e == nom.size()) break; }
+    q += (char)0; q += (char)0; q += (char)1; q += (char)0; q += (char)1;
+    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP); if (s == INVALID_SOCKET) continue; DWORD to = 1500; setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&to, sizeof(to));
+    LARGE_INTEGER f, t0, t1; QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0); char buf[512];
+    if (sendto(s, q.data(), (int)q.size(), 0, (sockaddr*)&sa, sizeof(sa)) > 0) { int r = recv(s, buf, sizeof(buf), 0); QueryPerformanceCounter(&t1); if (r >= 12 && (unsigned char)buf[0] == (unsigned char)q[0]) { tot += (double)(t1.QuadPart - t0.QuadPart) * 1000.0 / (double)f.QuadPart; n++; } }
+    closesocket(s);
+  }
+  WSACleanup(); out(std::to_string(n ? (int)(tot / n + 0.5) : 0)); return 0;
+}
+// qos on <exe>... | off | count : stratégie de priorité réseau (DSCP 46) dans le magasin de stratégies de Windows
+static const W QOSK = L"SOFTWARE\\Policies\\Microsoft\\Windows\\QoS";
+static int qosOff() {
+  HKEY k; if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, QOSK.c_str(), 0, KEY_ENUMERATE_SUB_KEYS | KEY_WRITE | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) return 0;
+  std::vector<W> l; for (DWORD i = 0;; i++) { wchar_t nm[256]; DWORD ln = 256; if (RegEnumKeyExW(k, i, nm, &ln, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break; if (W(nm).compare(0, 7, L"VB OPTI") == 0) l.push_back(nm); }
+  for (auto& x : l) RegDeleteKeyW(k, x.c_str()); RegCloseKey(k); return (int)l.size();
+}
+static void qosRafraichir() { HMODULE m = LoadLibraryW(L"userenv.dll"); if (!m) return; typedef BOOL(WINAPI* F)(BOOL, DWORD); F f = (F)GetProcAddress(m, "RefreshPolicyEx"); if (f) f(TRUE, 1 /*RP_FORCE*/); }
+static int qosCmd(const std::vector<W>& a) {
+  if (a.empty()) return 2;
+  if (a[0] == L"count") { HKEY k; int n = 0; if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, QOSK.c_str(), 0, KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY, &k) == ERROR_SUCCESS) { for (DWORD i = 0;; i++) { wchar_t nm[256]; DWORD ln = 256; if (RegEnumKeyExW(k, i, nm, &ln, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break; if (W(nm).compare(0, 7, L"VB OPTI") == 0) n++; } RegCloseKey(k); } out(std::to_string(n)); return 0; }
+  if (a[0] == L"off") { qosOff(); qosRafraichir(); return 0; }
+  if (a[0] != L"on") return 2;
+  qosOff(); int n = 0;
+  for (size_t i = 1; i < a.size(); i++) { const W& e = a[i]; bool bon = !e.empty() && e.size() < 80; for (wchar_t c : e) if (!(iswalnum(c) || c == L'.' || c == L'_' || c == L'-')) bon = false; if (!bon) continue;
+    W key = L"HKLM\\" + QOSK + L"\\VB OPTI " + e; bool ok = regsetsz(key, L"Version", L"1.0") == 0; ok = ok && regsetsz(key, L"Application Name", e) == 0; ok = ok && regsetsz(key, L"Protocol", L"*") == 0;
+    ok = ok && regsetsz(key, L"Local Port", L"*") == 0 && regsetsz(key, L"Local IP", L"*") == 0 && regsetsz(key, L"Local IP Prefix Length", L"*") == 0 && regsetsz(key, L"Remote Port", L"*") == 0 && regsetsz(key, L"Remote IP", L"*") == 0 && regsetsz(key, L"Remote IP Prefix Length", L"*") == 0 && regsetsz(key, L"DSCP Value", L"46") == 0 && regsetsz(key, L"Throttle Rate", L"-1") == 0; if (ok) n++; }
+  qosRafraichir(); out(std::to_string(n)); return 0;
+}
+
+// ---------- Outils génériques (remplacent la plupart des appels PowerShell restants) ----------
+// wmi <espace> <requête WQL> : lit WMI et rend un tableau JSON (toutes les propriétés de chaque objet)
+static void jvar(std::string& o, VARIANT& v);
+static void jarr(std::string& o, VARIANT& v) {
+  SAFEARRAY* sa = v.parray; if (!sa || SafeArrayGetDim(sa) != 1) { o += "null"; return; } LONG lo = 0, hi = -1; SafeArrayGetLBound(sa, 1, &lo); SafeArrayGetUBound(sa, 1, &hi); VARTYPE et = v.vt & ~VT_ARRAY; o += "[";
+  for (LONG i = lo; i <= hi; i++) { if (i > lo) o += ","; VARIANT e; VariantInit(&e); if (et == VT_VARIANT) SafeArrayGetElement(sa, &i, &e); else { e.vt = et; SafeArrayGetElement(sa, &i, &e.llVal); } jvar(o, e); if (et != VT_VARIANT && et != VT_BSTR) { /* types simples : rien à libérer */ } else VariantClear(&e); }
+  o += "]";
+}
+static void jvar(std::string& o, VARIANT& v) {
+  if (v.vt & VT_ARRAY) { jarr(o, v); return; }
+  switch (v.vt) {
+    case VT_NULL: case VT_EMPTY: o += "null"; return;
+    case VT_BOOL: o += v.boolVal ? "true" : "false"; return;
+    case VT_I1: case VT_I2: case VT_I4: case VT_UI1: case VT_UI2: case VT_UI4: case VT_INT: case VT_UINT: { VARIANT d; VariantInit(&d); if (SUCCEEDED(VariantChangeType(&d, &v, 0, VT_I8))) { o += std::to_string((long long)d.llVal); return; } o += "null"; return; }
+    case VT_R4: case VT_R8: { VARIANT d; VariantInit(&d); if (SUCCEEDED(VariantChangeType(&d, &v, 0, VT_R8))) { char b[64]; snprintf(b, sizeof(b), "%.6g", d.dblVal); o += b; return; } o += "null"; return; }
+    default: { VARIANT d; VariantInit(&d); if (SUCCEEDED(VariantChangeType(&d, &v, 0, VT_BSTR)) && d.bstrVal) { o += "\"" + jesc(W(d.bstrVal)) + "\""; VariantClear(&d); return; } o += "null"; }
+  }
+}
+static int wmiCmd(const std::vector<W>& a) {
+  if (a.size() != 2) { err("usage wmi"); return 2; }
+  HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED); bool init = SUCCEEDED(hr); CoInitializeSecurity(nullptr, -1, nullptr, nullptr, RPC_C_AUTHN_LEVEL_DEFAULT, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE, nullptr);
+  IWbemLocator* loc = nullptr; int rc = 2;
+  if (SUCCEEDED(CoCreateInstance(CLSID_WbemLocator, nullptr, CLSCTX_INPROC_SERVER, IID_IWbemLocator, (void**)&loc))) {
+    IWbemServices* svc = nullptr; BSTR ns = SysAllocString(a[0].c_str());
+    if (SUCCEEDED(loc->ConnectServer(ns, nullptr, nullptr, nullptr, 0, nullptr, nullptr, &svc))) {
+      CoSetProxyBlanket(svc, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE);
+      BSTR wql = SysAllocString(L"WQL"), q = SysAllocString(a[1].c_str()); IEnumWbemClassObject* en = nullptr;
+      if (SUCCEEDED(svc->ExecQuery(wql, q, WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, nullptr, &en))) {
+        std::string o = "["; bool first = true; IWbemClassObject* ob = nullptr; ULONG n = 0;
+        while (en->Next(WBEM_INFINITE, 1, &ob, &n) == S_OK && n) { if (!first) o += ","; first = false; o += "{"; ob->BeginEnumeration(WBEM_FLAG_NONSYSTEM_ONLY); BSTR nm = nullptr; VARIANT v; bool f2 = true;
+          while (ob->Next(0, &nm, &v, nullptr, nullptr) == S_OK) { if (!f2) o += ","; f2 = false; o += "\"" + jesc(W(nm)) + "\":"; jvar(o, v); VariantClear(&v); SysFreeString(nm); }
+          ob->EndEnumeration(); o += "}"; ob->Release(); }
+        o += "]"; out(o); en->Release(); rc = 0; }
+      SysFreeString(wql); SysFreeString(q); svc->Release(); }
+    SysFreeString(ns); loc->Release(); }
+  if (rc) err("requete WMI impossible"); if (init) CoUninitialize(); return rc;
+}
+// evt <journal> <XPath> <max> : derniers événements du journal Windows, en XML (tableau JSON de chaînes)
+static int evtCmd(const std::vector<W>& a) {
+  if (a.size() != 3) { err("usage evt"); return 2; } int mx = _wtoi(a[2].c_str()); if (mx < 1 || mx > 200) mx = 20;
+  HMODULE m = LoadLibraryW(L"wevtapi.dll"); if (!m) return 2; typedef HANDLE(WINAPI* fQ)(HANDLE, LPCWSTR, LPCWSTR, DWORD); typedef BOOL(WINAPI* fN)(HANDLE, DWORD, HANDLE*, DWORD, DWORD, PDWORD); typedef BOOL(WINAPI* fR)(HANDLE, HANDLE, DWORD, DWORD, PVOID, PDWORD, PDWORD); typedef BOOL(WINAPI* fC)(HANDLE);
+  auto Q = (fQ)GetProcAddress(m, "EvtQuery"); auto N = (fN)GetProcAddress(m, "EvtNext"); auto R = (fR)GetProcAddress(m, "EvtRender"); auto C = (fC)GetProcAddress(m, "EvtClose"); if (!Q || !N || !R || !C) return 2;
+  HANDLE h = Q(nullptr, a[0].c_str(), a[1].c_str(), 0x1 /*EvtQueryChannelPath*/ | 0x200 /*EvtQueryReverseDirection*/); if (!h) { err("journal illisible"); return 2; }
+  std::string o = "["; int cnt = 0; HANDLE ev[8];
+  while (cnt < mx) { DWORD got = 0; if (!N(h, 8, ev, 2000, 0, &got) || !got) break; for (DWORD i = 0; i < got && cnt < mx; i++) { DWORD need = 0, used = 0; R(nullptr, ev[i], 1 /*EvtRenderEventXml*/, 0, nullptr, &need, &used); if (need) { std::vector<wchar_t> b(need / 2 + 2, 0); if (R(nullptr, ev[i], 1, need, b.data(), &need, &used)) { if (cnt) o += ","; o += "\"" + jesc(W(b.data())) + "\""; cnt++; } } C(ev[i]); } }
+  C(h); out(o + "]"); return 0;
+}
+// dns : serveurs DNS de chaque carte active (JSON [{a:alias, i:index, d:[adresses]}])
+static int dnsListCmd() {
+  ULONG sz = 32768; std::vector<char> b(sz); IP_ADAPTER_ADDRESSES* aa = (IP_ADAPTER_ADDRESSES*)b.data(); ULONG r = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST, nullptr, aa, &sz);
+  if (r == ERROR_BUFFER_OVERFLOW) { b.resize(sz); aa = (IP_ADAPTER_ADDRESSES*)b.data(); r = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST, nullptr, aa, &sz); }
+  if (r != NO_ERROR) return 2; std::string s = "["; bool f = true;
+  for (; aa; aa = aa->Next) { if (aa->OperStatus != IfOperStatusUp || (aa->IfType != IF_TYPE_ETHERNET_CSMACD && aa->IfType != IF_TYPE_IEEE80211)) continue; std::string d = "["; bool fd = true;
+    for (auto* ds = aa->FirstDnsServerAddress; ds; ds = ds->Next) { if (ds->Address.lpSockaddr->sa_family != AF_INET) continue; char ip[64]; inet_ntop(AF_INET, &((sockaddr_in*)ds->Address.lpSockaddr)->sin_addr, ip, sizeof(ip)); if (!fd) d += ","; fd = false; d += std::string("\"") + ip + "\""; } d += "]";
+    if (!f) s += ","; f = false; s += "{\"a\":\"" + jesc(W(aa->FriendlyName)) + "\",\"i\":" + std::to_string((unsigned long)aa->IfIndex) + ",\"d\":" + d + "}"; }
+  out(s + "]"); return 0;
+}
+// corbeille size | clear
+static int corbeilleCmd(const std::vector<W>& a) {
+  if (a.empty()) return 2; if (a[0] == L"size") { SHQUERYRBINFO q; memset(&q, 0, sizeof(q)); q.cbSize = sizeof(q); if (SHQueryRecycleBinW(nullptr, &q) != S_OK) { out("0"); return 0; } out(std::to_string((long long)q.i64Size)); return 0; }
+  if (a[0] == L"clear") { SHEmptyRecycleBinW(nullptr, nullptr, SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND); return 0; } return 2;
+}
+// procpath <nom> : chemin complet du premier processus de ce nom (sans .exe)
+static int procPathCmd(const std::vector<W>& a) {
+  if (a.empty()) return 2; W nom = minus(a[0]); HANDLE sn = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0); if (sn == INVALID_HANDLE_VALUE) return 2; PROCESSENTRY32W pe; pe.dwSize = sizeof(pe);
+  if (Process32FirstW(sn, &pe)) do { W b = minus(W(pe.szExeFile)); if (b.size() > 4 && b.substr(b.size() - 4) == L".exe") b.resize(b.size() - 4); if (b == nom) { HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pe.th32ProcessID); if (p) { wchar_t pt[MAX_PATH * 2]; DWORD n = MAX_PATH * 2; if (QueryFullProcessImageNameW(p, 0, pt, &n)) { out(u8(W(pt))); CloseHandle(p); CloseHandle(sn); return 0; } CloseHandle(p); } } } while (Process32NextW(sn, &pe));
+  CloseHandle(sn); return 0;
+}
+// regkey <clé> : 1 si la clé existe, sinon 0
+static int regkeyCmd(const W& p) { HKEY root; W sub; if (!parseKey(p, root, sub)) return 2; HKEY k; bool ok = RegOpenKeyExW(root, sub.c_str(), 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &k) == ERROR_SUCCESS; if (ok) RegCloseKey(k); out(ok ? "1" : "0"); return 0; }
+
+// regenum <clé> : sous-clés et valeurs (texte ou nombre) d'une clé, en JSON {s:[...], v:[{n,v}]}
+static int regenumCmd(const W& p) {
+  HKEY root; W sub; if (!parseKey(p, root, sub)) { err("cle invalide"); return 2; } HKEY k;
+  if (RegOpenKeyExW(root, sub.c_str(), 0, KEY_QUERY_VALUE | KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) { out("{\"s\":[],\"v\":[]}"); return 0; }
+  std::string o = "{\"s\":["; for (DWORD i = 0;; i++) { wchar_t nm[512]; DWORD ln = 512; if (RegEnumKeyExW(k, i, nm, &ln, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break; if (i) o += ","; o += "\"" + jesc(W(nm)) + "\""; }
+  o += "],\"v\":["; bool f = true;
+  for (DWORD i = 0;; i++) { wchar_t nm[512]; DWORD ln = 512, t = 0, sz = 0; if (RegEnumValueW(k, i, nm, &ln, nullptr, &t, nullptr, &sz) != ERROR_SUCCESS) break;
+    if (t == REG_SZ || t == REG_EXPAND_SZ) { std::vector<wchar_t> b(sz / 2 + 2, 0); DWORD s2 = sz; if (RegQueryValueExW(k, nm, nullptr, &t, (LPBYTE)b.data(), &s2) != ERROR_SUCCESS) continue; if (!f) o += ","; f = false; o += "{\"n\":\"" + jesc(W(nm)) + "\",\"v\":\"" + jesc(W(b.data())) + "\"}"; }
+    else if (t == REG_DWORD) { DWORD v = 0, s2 = 4; if (RegQueryValueExW(k, nm, nullptr, &t, (LPBYTE)&v, &s2) != ERROR_SUCCESS) continue; if (!f) o += ","; f = false; o += "{\"n\":\"" + jesc(W(nm)) + "\",\"v\":" + std::to_string((unsigned long)v) + "}"; } }
+  RegCloseKey(k); out(o + "]}"); return 0;
+}
+// purge : vide la liste « en attente » de la mémoire de Windows (NtSetSystemInformation, comme RAMMap)
+static int purgeCmd() {
+  HANDLE tk; if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &tk)) { TOKEN_PRIVILEGES tp; tp.PrivilegeCount = 1; tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED; if (LookupPrivilegeValueW(nullptr, L"SeProfileSingleProcessPrivilege", &tp.Privileges[0].Luid)) AdjustTokenPrivileges(tk, FALSE, &tp, 0, nullptr, nullptr); CloseHandle(tk); }
+  typedef LONG(NTAPI* F)(int, PVOID, ULONG); F f = (F)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtSetSystemInformation"); if (!f) return 2; int cmd = 4; /* MemoryPurgeStandbyList */ LONG r = f(80 /* SystemMemoryListInformation */, &cmd, sizeof(cmd)); out(std::to_string((long)r)); return r == 0 ? 0 : 1;
+}
+
+// regtree <clé> : pour chaque sous-clé, ses valeurs (texte/nombre) en un seul appel : [{k:"nom", v:{nom:valeur}}]
+static int regtreeCmd(const W& p) {
+  HKEY root; W sub; if (!parseKey(p, root, sub)) { err("cle invalide"); return 2; } HKEY k;
+  if (RegOpenKeyExW(root, sub.c_str(), 0, KEY_ENUMERATE_SUB_KEYS | KEY_WOW64_64KEY, &k) != ERROR_SUCCESS) { out("[]"); return 0; }
+  std::string o = "["; bool f = true;
+  for (DWORD i = 0;; i++) { wchar_t nm[512]; DWORD ln = 512; if (RegEnumKeyExW(k, i, nm, &ln, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break; HKEY s; if (RegOpenKeyExW(k, nm, 0, KEY_QUERY_VALUE | KEY_WOW64_64KEY, &s) != ERROR_SUCCESS) continue;
+    if (!f) o += ","; f = false; o += "{\"k\":\"" + jesc(W(nm)) + "\",\"v\":{"; bool fv = true;
+    for (DWORD j = 0;; j++) { wchar_t vn[256]; DWORD vl = 256, t = 0, sz = 0; if (RegEnumValueW(s, j, vn, &vl, nullptr, &t, nullptr, &sz) != ERROR_SUCCESS) break;
+      if (t == REG_SZ || t == REG_EXPAND_SZ) { std::vector<wchar_t> b(sz / 2 + 2, 0); DWORD s2 = sz; if (RegQueryValueExW(s, vn, nullptr, &t, (LPBYTE)b.data(), &s2) != ERROR_SUCCESS) continue; if (!fv) o += ","; fv = false; o += "\"" + jesc(W(vn)) + "\":\"" + jesc(W(b.data())) + "\""; }
+      else if (t == REG_DWORD) { DWORD v = 0, s2 = 4; if (RegQueryValueExW(s, vn, nullptr, &t, (LPBYTE)&v, &s2) != ERROR_SUCCESS) continue; if (!fv) o += ","; fv = false; o += "\"" + jesc(W(vn)) + "\":" + std::to_string((unsigned long)v); } }
+    o += "}}"; RegCloseKey(s); }
+  RegCloseKey(k); out(o + "]"); return 0;
+}
+
+// ecran : « actuel|max|largeur|hauteur » (fréquence actuelle, fréquence max à la résolution actuelle)
+static int ecranCmd() {
+  DEVMODEW d; memset(&d, 0, sizeof(d)); d.dmSize = sizeof(d); if (!EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &d)) return 2; DWORD cur = d.dmDisplayFrequency, w = d.dmPelsWidth, h = d.dmPelsHeight, mx = cur;
+  for (DWORD i = 0;; i++) { DEVMODEW e; memset(&e, 0, sizeof(e)); e.dmSize = sizeof(e); if (!EnumDisplaySettingsW(nullptr, i, &e)) break; if (e.dmPelsWidth == w && e.dmPelsHeight == h && e.dmDisplayFrequency > mx) mx = e.dmDisplayFrequency; }
+  out(std::to_string(cur) + "|" + std::to_string(mx) + "|" + std::to_string(w) + "|" + std::to_string(h)); return 0;
+}
+
+// uefi : demande au firmware d'ouvrir son menu (BIOS) au prochain démarrage (variable OsIndications, bit 0)
+static int uefiCmd() {
+  HANDLE tk; if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &tk)) return 2; TOKEN_PRIVILEGES tp; tp.PrivilegeCount = 1; tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+  if (!LookupPrivilegeValueW(nullptr, L"SeSystemEnvironmentPrivilege", &tp.Privileges[0].Luid) || !AdjustTokenPrivileges(tk, FALSE, &tp, 0, nullptr, nullptr)) { CloseHandle(tk); err("privilege refuse"); return 2; } CloseHandle(tk);
+  const wchar_t* g = L"{8be4df61-93ca-11d2-aa0d-00e098032b8c}"; unsigned long long v = 0; DWORD n = GetFirmwareEnvironmentVariableW(L"OsIndications", g, &v, 8); if (n != 8) v = 0; v |= 1;
+  if (!SetFirmwareEnvironmentVariableW(L"OsIndications", g, &v, 8)) { err("ecriture refusee (" + std::to_string((long)GetLastError()) + ")"); return 2; } out("OK"); return 0;
+}
+// runas <exe> [arguments] : relance un programme en administrateur (fenêtre de confirmation Windows)
+static int runasCmd(const std::vector<W>& a) {
+  if (a.empty()) return 2; W args; for (size_t i = 1; i < a.size(); i++) { if (i > 1) args += L" "; args += L"\"" + a[i] + L"\""; }
+  HINSTANCE r = ShellExecuteW(nullptr, L"runas", a[0].c_str(), args.empty() ? nullptr : args.c_str(), nullptr, SW_SHOWNORMAL); if ((INT_PTR)r <= 32) { err("lancement refuse"); return 2; } out("OK"); return 0;
+}
+
 int main() {
   int argc = 0;
   LPWSTR* av = CommandLineToArgvW(GetCommandLineW(), &argc);
@@ -1045,11 +1267,26 @@ int main() {
   std::vector<W> a;
   for (int i = 2; i < argc; i++) a.push_back(av[i]);
   int r = 1;
-  if (c == L"ver") { out("vbcore 19"); r = 0; }
+  if (c == L"ver") { out("vbcore 22"); r = 0; }
   else if (c == L"jset") r = jsetCmd(a);
   else if (c == L"jundo") r = jundoCmd(a);
   else if (c == L"jlist") r = jlistCmd();
   else if (c == L"hw") r = hwCmd();
+  else if (c == L"nic") r = nicCmd(a);
+  else if (c == L"dnsbench") r = dnsbenchCmd(a);
+  else if (c == L"qos") r = qosCmd(a);
+  else if (c == L"wmi") r = wmiCmd(a);
+  else if (c == L"regenum" && a.size() == 1) r = regenumCmd(a[0]);
+  else if (c == L"purge") r = purgeCmd();
+  else if (c == L"uefi") r = uefiCmd();
+  else if (c == L"runas") r = runasCmd(a);
+  else if (c == L"ecran") r = ecranCmd();
+  else if (c == L"regtree" && a.size() == 1) r = regtreeCmd(a[0]);
+  else if (c == L"evt") r = evtCmd(a);
+  else if (c == L"dns") r = dnsListCmd();
+  else if (c == L"corbeille") r = corbeilleCmd(a);
+  else if (c == L"procpath") r = procPathCmd(a);
+  else if (c == L"regkey" && a.size() == 1) r = regkeyCmd(a[0]);
   else if (c == L"restore") r = restoreCmd(a);
   else if (c == L"procs") r = procs();
   else if (c == L"mesure") r = mesureCmd(a);

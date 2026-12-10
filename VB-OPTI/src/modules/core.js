@@ -128,3 +128,26 @@ exports.jset = async (id, cle, nom, type, val) => { const o = await run(['jset',
 exports.jundo = async (id) => { const o = await run(['jundo', id || 'tout'], 60000); if (o === null) return null; try { return JSON.parse(o); } catch { return null; } };
 exports.jlist = async () => { const o = await run(['jlist'], 8000); if (o === null) return null; try { return JSON.parse(o); } catch { return null; } };
 exports.restore = async (desc) => { const o = await run(['restore', String(desc || 'VB OPTI')], 90000); return o === null ? null : /^ok/.test(String(o).trim()); };
+// ---- Carte réseau native (vbcore 20)
+exports.nicList = async () => { const o = await run(['nic'], 15000); if (o === null) return null; try { const v = JSON.parse(o); return Array.isArray(v) ? v : null; } catch { return null; } };
+exports.nicSet = async (g, kw, v) => (await run(['nic', 'set', g, kw, String(v)], 10000)) === null ? null : true;
+exports.nicPnp = async (g, v) => (await run(['nic', 'pnp', g, String(v)], 10000)) === null ? null : true;
+exports.nicPut = async (g, kw, type, v) => (await run(type === 'del' ? ['nic', 'put', g, kw, 'del'] : ['nic', 'put', g, kw, type, String(v)], 10000)) === null ? null : true;
+exports.nicRestart = async (g) => (await run(['nic', 'restart', g], 30000)) === null ? null : true;
+// ---- DNS et QoS natifs (vbcore 21)
+exports.dnsBench = async (srv, noms) => { const o = await run(['dnsbench', srv, ...noms], 20000); if (o === null) return null; const v = Number(String(o).trim()); return v > 0 ? v : null; };
+exports.qos = async (mode, exes) => { const o = await run(mode === 'on' ? ['qos', 'on', ...exes] : ['qos', mode], 20000); return o === null ? null : (Number(String(o).trim()) || 0); };
+// ---- Outils génériques (vbcore 22) : WMI, journal d'événements, DNS, corbeille, chemin d'un processus, existence d'une clé
+const jr = async (args, ms) => { const o = await run(args, ms); if (o === null) return null; try { return JSON.parse(o); } catch { return null; } };
+exports.wmi = async (ns, wql) => { const v = await jr(['wmi', ns, wql], 30000); return Array.isArray(v) ? v : null; };
+exports.evt = async (journal, xpath, max) => { const v = await jr(['evt', journal, xpath, String(max || 20)], 30000); return Array.isArray(v) ? v : null; };
+exports.dnsList = async () => { const v = await jr(['dns'], 8000); return Array.isArray(v) ? v : null; };
+exports.corbeille = async (mode) => { const o = await run(['corbeille', mode], 60000); return o === null ? null : (mode === 'size' ? Number(String(o).trim()) || 0 : true); };
+exports.procPath = async (nom) => { const o = await run(['procpath', String(nom)], 8000); return o === null ? null : String(o).trim(); };
+exports.regKey = async (p) => { const o = await run(['regkey', p], 5000); return o === null ? null : String(o).trim() === '1'; };
+exports.regEnum = async (p) => { const v = await jr(['regenum', p], 15000); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; };
+exports.purge = async () => { const o = await run(['purge'], 15000); return o === null ? null : Number(String(o).trim()) === 0; };
+exports.regTree = async (p) => { const v = await jr(['regtree', p], 20000); return Array.isArray(v) ? v : null; };
+exports.ecran = async () => { const o = await run(['ecran'], 5000); if (o === null) return null; const q = String(o).trim().split('|').map(Number); return q.length === 4 && q[0] > 0 ? { cur: q[0], max: q[1], w: q[2], h: q[3] } : null; };
+exports.uefi = async () => { const o = await run(['uefi'], 10000); return o !== null && /OK/.test(String(o)); };
+exports.runas = async (exe, args) => { const o = await run(['runas', exe, ...(args || [])], 20000); return o !== null && /OK/.test(String(o)); };

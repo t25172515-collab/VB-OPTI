@@ -326,3 +326,7 @@ html.v2 #majov{background:#313338!important;animation:v2fade .3s ease both}
 .mjst li.on{color:#dbdee1!important}.mjst li.on::before{background:#7c5cf0!important;border-color:#7c5cf0!important}
 .mjst li.ok{color:#a78bfa!important}.mjst li.ok::before{border-color:#7c5cf0!important}
 .mjh{color:#6d6f78!important;max-width:none!important}
+
+/* Plus de barre violette qui balaie la page au changement de page, plus de lueur blanche sous la souris */
+#sl, #sl.go{display:none!important;animation:none!important}
+.card::after, .card:hover::after, html.clair .card::after{display:none!important;background:none!important;opacity:0!important}

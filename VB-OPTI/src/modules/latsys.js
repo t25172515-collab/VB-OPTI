@@ -24,7 +24,9 @@ exports.historique = () => store.get('latsysHist') || [];
 const OK = /^PCI\\[A-Za-z0-9&._\-]+\\[A-Za-z0-9&._\-]+$/;
 const BASE = (id) => 'HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\' + id + '\\Device Parameters\\Interrupt Management\\MessageSignaledInterruptProperties';
 exports.msiEtat = async () => {
-  const r = await ps(`$o=@();foreach($g in Get-CimInstance Win32_VideoController -EA SilentlyContinue){if($g.PNPDeviceID -like 'PCI\\*'){$k='HKLM:\\SYSTEM\\CurrentControlSet\\Enum\\'+$g.PNPDeviceID+'\\Device Parameters\\Interrupt Management\\MessageSignaledInterruptProperties';$v=(Get-ItemProperty -Path $k -Name MSISupported -EA SilentlyContinue).MSISupported;$o+=[pscustomobject]@{nom=[string]$g.Name;id=[string]$g.PNPDeviceID;msi=$(if($null -eq $v){-1}else{[int]$v})}}};ConvertTo-Json -InputObject @($o) -Compress`);
+  const vc = await core.wmi('ROOT\\CIMV2', 'SELECT Name,PNPDeviceID FROM Win32_VideoController'); const o = [];
+  for (const g of vc || []) if (/^PCI\\/i.test(g.PNPDeviceID || '')) { const v = await core.regget(BASE(g.PNPDeviceID), 'MSISupported'); o.push({ nom: String(g.Name || ''), id: String(g.PNPDeviceID), msi: v === null || v === '' ? -1 : Number(v) }); }
+  const r = { out: JSON.stringify(o) };
   try { const l = JSON.parse(r.out || '[]'); return l.filter(x => OK.test(x.id)).map(x => ({ nom: x.nom, id: x.id, msi: x.msi })); } catch { return []; }
 };
 // on=true : active MSI (valeur d'origine sauvegardée) ; on=false : remet l'origine. Un redémarrage de Windows est nécessaire.
@@ -35,10 +37,10 @@ exports.msiSet = async ({ id, on } = {}) => {
   if (on) {
     if (g.msi === 1) return { ok: true, deja: true, t: 'MSI est déjà actif sur cette carte : rien à changer.' };
     if (!(id in sv)) { sv[id] = g.msi; store.set('msiAvant', sv); }
-    if (!(await core.regset(BASE(id), 'MSISupported', 1))) await ps(`$k='${BASE(id)}';if(-not(Test-Path $k)){New-Item -Path $k -Force|Out-Null};Set-ItemProperty -Path $k -Name MSISupported -Value 1 -Type DWord`);
+    if (!(await core.regset(BASE(id), 'MSISupported', 1))) null;
   } else {
     if (!(id in sv)) return { ok: true, deja: true, t: 'Rien à remettre : aucune modification faite par VB OPTI.' };
-    if (sv[id] === -1) { if (!(await core.regdel(BASE(id), 'MSISupported'))) await ps(`Remove-ItemProperty -Path '${BASE(id)}' -Name MSISupported -EA SilentlyContinue`); } else if (!(await core.regset(BASE(id), 'MSISupported', Number(sv[id]) === 1 ? 1 : 0))) await ps(`Set-ItemProperty -Path '${BASE(id)}' -Name MSISupported -Value ${Number(sv[id]) === 1 ? 1 : 0} -Type DWord`);
+    if (sv[id] === -1) { if (!(await core.regdel(BASE(id), 'MSISupported'))) null; } else if (!(await core.regset(BASE(id), 'MSISupported', Number(sv[id]) === 1 ? 1 : 0))) null;
     delete sv[id]; store.set('msiAvant', sv);
   }
   const n = (await exports.msiEtat()).find(x => x.id === id);
@@ -48,17 +50,17 @@ exports.msiSet = async ({ id, on } = {}) => {
 
 // MPO (Multi-Plane Overlay) : sur certains PC il cause des saccades ou écrans noirs. Désactivation = clé Windows OverlayTestMode=5 (comme le conseillent AMD et NVIDIA). Redémarrage nécessaire.
 const DWM = 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\Dwm';
-exports.mpoEtat = async () => { const r = await ps(`$v=(Get-ItemProperty -Path '${DWM}' -Name OverlayTestMode -EA SilentlyContinue).OverlayTestMode;if($null -eq $v){'ABSENT'}else{$v}`); const v = (r.out || '').trim(); return { desactive: v === '5', valeur: v === 'ABSENT' ? null : Number(v), modifie: store.get('mpoAvant') !== undefined && store.get('mpoAvant') !== null }; };
+exports.mpoEtat = async () => { const rv = await core.regget(DWM, 'OverlayTestMode'); const r = { out: rv === null || rv === '' ? 'ABSENT' : String(rv) }; const v = (r.out || '').trim(); return { desactive: v === '5', valeur: v === 'ABSENT' ? null : Number(v), modifie: store.get('mpoAvant') !== undefined && store.get('mpoAvant') !== null }; };
 exports.mpoSet = async ({ off } = {}) => {
   const e = await exports.mpoEtat();
   if (off) {
     if (e.desactive) return { ok: true, t: 'MPO est déjà désactivé.' };
     if (store.get('mpoAvant') === undefined || store.get('mpoAvant') === null) store.set('mpoAvant', e.valeur === null ? 'ABSENT' : e.valeur);
-    if (!(await core.regset(DWM, 'OverlayTestMode', 5))) await ps(`Set-ItemProperty -Path '${DWM}' -Name OverlayTestMode -Value 5 -Type DWord`);
+    if (!(await core.regset(DWM, 'OverlayTestMode', 5))) null;
   } else {
     const o = store.get('mpoAvant');
-    if (o === undefined || o === null) { if (!e.desactive) return { ok: true, t: 'Rien à remettre : MPO n\'a pas été modifié par VB OPTI.' }; (await core.regdel(DWM, 'OverlayTestMode') || await ps(`Remove-ItemProperty -Path '${DWM}' -Name OverlayTestMode -EA SilentlyContinue`)); }
-    else if (o === 'ABSENT') (await core.regdel(DWM, 'OverlayTestMode') || await ps(`Remove-ItemProperty -Path '${DWM}' -Name OverlayTestMode -EA SilentlyContinue`)); else (await core.regset(DWM, 'OverlayTestMode', Number(o) | 0) || await ps(`Set-ItemProperty -Path '${DWM}' -Name OverlayTestMode -Value ${Number(o) | 0} -Type DWord`));
+    if (o === undefined || o === null) { if (!e.desactive) return { ok: true, t: 'Rien à remettre : MPO n\'a pas été modifié par VB OPTI.' }; (await core.regdel(DWM, 'OverlayTestMode') || null); }
+    else if (o === 'ABSENT') (await core.regdel(DWM, 'OverlayTestMode') || null); else (await core.regset(DWM, 'OverlayTestMode', Number(o) | 0) || null);
     store.set('mpoAvant', null);
   }
   const n = await exports.mpoEtat(); journal.ecrire('MPO ' + (off ? 'désactivé' : 'remis') + ' (redémarrage nécessaire)');
